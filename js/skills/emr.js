@@ -83,7 +83,17 @@ App.emr = (() => {
   const sessions = E => (E.sessions || []).slice().sort((a, b) => (a.date || '9').localeCompare(b.date || '9') || a.pub.localeCompare(b.pub));
   const sujets = S => (S.parts || []).filter(p => p.type === 'sujet');
   // partie de l'autre session qui porte le même titre (parties communes)
-  const commune = (E, S, p) => { for (const o of E.sessions || []) if (o !== S) { const q = sujets(o).find(x => N(x.titre) === N(p.titre) && N(x.groupe) === N(p.groupe)); if (q) return q; } return null; };
+  // même titre (guillemets, ponctuation et majuscules ignorés) ; le titre de l'exposé départage s'il y a plusieurs candidats
+  const commune = (E, S, p) => { for (const o of E.sessions || []) if (o !== S) { const c = sujets(o).filter(x => N(x.titre) === N(p.titre));
+    const q = c.find(x => N(x.groupe) === N(p.groupe)) || (c.length === 1 ? c[0] : null); if (q) return q; } return null; };
+  // parties communes : un formateur (et ses participations) choisi dans une session est repris là où l'autre est vide
+  function syncCommunes(E) {
+    if (E.lier === false) return 0; let n = 0;
+    for (const S of E.sessions || []) for (const p of sujets(S)) { const q = commune(E, S, p); if (!q) continue;
+      if (!p.nom && q.nom) { Object.assign(p, {nom: q.nom, prenom: q.prenom, asm: q.asm}); n++; }
+      if (!(p.parts || []).length && (q.parts || []).length) p.parts = [...q.parts]; }
+    return n;
+  }
   // formateurs à qui écrire (ni le responsable de circonscription, ni le formateur envoyé par la filiale)
   function formateurs(E) {
     const map = new Map();
@@ -171,7 +181,7 @@ App.emr = (() => {
     try { E.lettre = await App.files.docxToHtml(file); api.save(); api.toast('Lettre importée : placez les champs (formateur, parties, répétition…) avec « Modifier la lettre »'); return true; }
     catch (e) { api.toast('Lecture impossible : ' + e.message, 'error'); return false; }
   }
-  return {partsOf, partsTxt, partsCourt, repetMin, store, PUBLIC, parseDocx, filledDocx, sessions, sujets, commune, formateurs, planRepet, values, lettreBytes, lettreNom, editLettre, importLettre, nomOf, keyOf, isMe, isA, moi, hFmt, longDate, N};
+  return {syncCommunes, partsOf, partsTxt, partsCourt, repetMin, store, PUBLIC, parseDocx, filledDocx, sessions, sujets, commune, formateurs, planRepet, values, lettreBytes, lettreNom, editLettre, importLettre, nomOf, keyOf, isMe, isA, moi, hFmt, longDate, N};
 })();
 
 App.registerSkill({
@@ -200,7 +210,7 @@ App.registerSkill({
       for (const p of X.sujets(S)) { const o = old[X.N(p.groupe + ' ' + p.titre)]; if (o) Object.assign(p, {nom: o.nom, prenom: o.prenom, asm: o.asm, parts: o.parts || []}); }
       if (r.annee) e.annee = r.annee;
       // parties communes déjà attribuées dans l'autre session : mêmes formateurs
-      if (e.lier) for (const p of X.sujets(S)) if (!p.nom) { const q = X.commune(e, S, p); if (q?.nom) Object.assign(p, {nom: q.nom, prenom: q.prenom, asm: q.asm}); }
+      X.syncCommunes(e);
       save(); api.toast(`${X.PUBLIC[pub]} : ${X.sujets(S).length} sujets lus dans « ${file.name} »`); draw();
       api.toast('Le programme est gardé, chiffré, dans l’application : vous pouvez supprimer le fichier de votre ordinateur si vous le souhaitez.');
     };
@@ -213,6 +223,7 @@ App.registerSkill({
       return;
     }
     E.sessions ??= []; E.repet ??= {}; E.retours ??= {};
+    if (X.syncCommunes(E)) save();   // parties communes restées vides (écoles déjà saisies)
     const persons = api.data.persons, me = X.moi();
     const anciens = persons.filter(p => p.fonction === 'Ancien' && p.nom).sort((a, b) => `${a.nom} ${a.prenom}`.localeCompare(`${b.nom} ${b.prenom}`, 'fr'));
     const ancienOf = p => anciens.find(a => X.keyOf(a) === X.keyOf(p));
@@ -280,7 +291,7 @@ App.registerSkill({
     api.$('#eNew', el).onclick = () => { newE(E); draw(); };
     api.$('#eImp', el).onclick = () => importProg(E);
     el.querySelectorAll('[data-ef]').forEach(i => i.addEventListener('change', () => { E[i.dataset.ef] = i.value.trim(); save(); if (['annee'].includes(i.dataset.ef)) draw(); }));
-    api.$('#eLier', el).onchange = e => { E.lier = e.target.checked; save(); };
+    api.$('#eLier', el).onchange = e => { E.lier = e.target.checked; save(); if (E.lier) { X.syncCommunes(E); save(); draw(); } };
     const setOrateur = (S, p, v) => {
       const w = v.trim().split(/\s+/).filter(Boolean), up = w.filter(x => x === x.toUpperCase() && /\p{L}/u.test(x));
       const nom = (up.length ? up.join(' ') : w.slice(-1).join(' ')).toUpperCase(), prenom = w.filter(x => up.length ? !up.includes(x) : x !== w.at(-1)).join(' ');
