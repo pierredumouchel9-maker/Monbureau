@@ -82,12 +82,13 @@ App.emr = (() => {
   // sujets distincts d'un formateur (une partie commune présentée aux deux sessions = un seul sujet à répéter)
   // participations (interviews, démonstrations) d'un sujet ; seuls ces sujets sont répétés par Zoom
   const partsOf = p => (p.parts ??= []);
-  const PLUR = {Interview: 'interviews', 'Démonstration': 'démonstrations'};
+  const PLUR = {Interview: 'interviews', 'Démonstration': 'démonstrations', 'Vidéo': 'vidéos'};
+  const aRep = p => partsOf(p).filter(x => x !== 'Vidéo').length;   // les vidéos ne se répètent pas
   const partsTxt = p => { const c = {}; for (const x of partsOf(p)) c[x] = (c[x] || 0) + 1;
     return Object.entries(c).map(([k, n]) => n > 1 ? `${n} ${PLUR[k] || k}` : `une ${k.toLowerCase()}`).join(' et '); };
   // durée de répétition d'un formateur : par sujet distinct avec participation, 1 participation = durée de base, plusieurs = le double
   const repetMin = (E, f) => { const pas = Number(E.repetPas) || 10, vus = new Map();
-    for (const {p} of f.parts) { const k = N(p.groupe + ' ' + p.titre), n = partsOf(p).length; if (n) vus.set(k, Math.max(vus.get(k) || 0, n)); }
+    for (const {p} of f.parts) { const k = N(p.groupe + ' ' + p.titre), n = aRep(p); if (n) vus.set(k, Math.max(vus.get(k) || 0, n)); }
     return [...vus.values()].reduce((t, n) => t + (n > 1 ? 2 * pas : pas), 0); };
   function planRepet(E) {
     let t = toMin(E.repetDebut); if (t === null) return 0;
@@ -215,8 +216,8 @@ App.registerSkill({
         ${S.parts.map((p, i) => p.type === 'groupe' ? `<tr><td></td><td></td><td colspan="4"><strong>${api.esc(p.titre)}</strong></td></tr>`
           : p.type !== 'sujet' ? `<tr class="muted"><td>${X.hFmt(p.heure)}</td><td></td><td colspan="2"${p.type === 'pause' ? ' style="font-weight:600"' : ''}>${api.esc(p.titre)} · ${p.duree} min</td><td></td><td></td></tr>`
           : `<tr data-i="${i}"><td>${X.hFmt(p.heure)}</td><td>${p.n}</td><td style="${p.groupe ? 'padding-left:22px' : ''}">${api.esc(p.titre)}${X.commune(E, S, p) ? ' <span class="pill" title="Partie commune aux deux sessions" style="background:#eef4fb">commune</span>' : ''}
-              <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:3px">${X.partsOf(p).map((x, j) => `<span class="pill" style="background:#fdf1e3;display:inline-flex;gap:4px;align-items:center">${x}<button class="btn ghost" data-prm="${j}" style="padding:0 3px;min-height:0;line-height:1" title="Retirer">✕</button></span>`).join('')}
-                <select data-padd style="width:auto;padding:1px 4px;font-size:.8rem"><option value="">+ interview / démo</option><option>Interview</option><option>Démonstration</option></select></div></td>
+              <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:3px">${X.partsOf(p).map((x, j) => `<span class="pill" style="background:${x === 'Vidéo' ? '#e6f0fb' : '#fdf1e3'};display:inline-flex;gap:4px;align-items:center">${x === 'Vidéo' ? '▶ ' : ''}${x}<button class="btn ghost" data-prm="${j}" style="padding:0 3px;min-height:0;line-height:1" title="Retirer">✕</button></span>`).join('')}
+                <select data-padd style="width:auto;padding:1px 4px;font-size:.8rem"><option value="">+ interview / démo / vidéo</option><option>Interview</option><option>Démonstration</option><option>Vidéo</option></select></div></td>
             <td style="text-align:right;white-space:nowrap">${p.duree} min</td><td title="${api.esc(codeTip[p.code] || '')}"><span class="pill">${api.esc(p.code)}</span></td>
             <td><input type="text" data-o list="ePers" value="${api.esc(orateurVal(p))}" placeholder="${p.code === 'An' ? 'Ancien : NOM Prénom' : 'NOM Prénom'}" style="min-width:170px${warn(S, p) ? ';border-color:#c0392b' : ''}">${warn(S, p) ? '<div class="small" style="color:#c0392b">⚠ pas ancien dans l’annuaire</div>' : p.asm ? `<div class="small muted">${api.esc(p.asm)}</div>` : ''}</td></tr>`).join('')}
         </tbody></table></div></div>`;
@@ -240,7 +241,7 @@ App.registerSkill({
             <label class="field"><span>Durée pour 1 participation (min)</span><input type="number" min="5" step="5" data-ef="repetPas" value="${E.repetPas || 10}"></label>
             <label class="field"><span>N° Zoom</span><input type="text" data-ef="zoom" value="${api.esc(E.zoom || '')}"></label>
             <label class="field"><span>Code secret</span><input type="text" data-ef="code" value="${api.esc(E.code || '')}"></label></div>
-          <p class="small muted" style="margin:0">Seuls les sujets avec une interview ou une démonstration sont répétés (ajoutez-les dans le programme avec « + interview / démo »). Un créneau par formateur, dans l’ordre du programme : la durée de base pour une seule participation, le double s’il y en a plusieurs ; une partie commune aux deux sessions ne compte qu’une fois. Vous n’avez pas de créneau, ni le formateur A.</p></div></div>
+          <p class="small muted" style="margin:0">Seuls les sujets avec une interview ou une démonstration sont répétés (ajoutez-les dans le programme avec « + interview / démo / vidéo » ; les vidéos ne demandent pas de répétition). Un créneau par formateur, dans l’ordre du programme : la durée de base pour une seule participation, le double s’il y en a plusieurs ; une partie commune aux deux sessions ne compte qu’une fois. Vous n’avez pas de créneau, ni le formateur A.</p></div></div>
       ${SS.length ? '' : '<div class="notice" style="margin-bottom:14px">Aucune session : importez le programme Word de l’école des anciens et/ou de l’école des assistants.</div>'}
       ${SS.map(sessCard).join('')}
       <datalist id="ePers">${me ? `<option value="${api.esc(me.nom + ' ' + me.prenom)}">Responsable de circonscription (${api.esc(me.asm)})</option>` : ''}${anciens.filter(p => !me || X.keyOf(p) !== X.keyOf(me)).map(p => `<option value="${api.esc((p.nom || '').toUpperCase() + ' ' + (p.prenom || ''))}">${api.esc(p.assemblee || '')}</option>`).join('')}</datalist>
