@@ -56,6 +56,21 @@ App.emr = (() => {
     const runRe = tag => new RegExp(`<w:r\\b[^>]*>(?:(?!</w:r>)[\\s\\S])*?\\[${tag}\\](?:(?!</w:r>)[\\s\\S])*?</w:r>`, 'g');
     const put = (run, tag, v) => v ? run.replace(/<w:color w:val="FF0000"\/>/, '').replace(`[${tag}]`, x(v)) : run;
     let k = 0, xmlS = await z.text('word/document.xml');
+    // sous le titre de chaque sujet : interviews, démonstrations, vidéos, participation de l'auditoire
+    const cellTxt = c => (c.match(/<w:t(?:\s[^>]*)?>[^<]*<\/w:t>/g) || []).map(t => t.replace(/<[^>]+>/g, '')).join('').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/[\u00a0\u202f\s]+/g, ' ').trim();
+    const avec = S.parts.filter(p => p.type === 'sujet' && partsOf(p).length);
+    if (avec.length) xmlS = xmlS.replace(/<w:tr[ >][\s\S]*?<\/w:tr>/g, row => {
+      const cells = row.match(/<w:tc>[\s\S]*?<\/w:tc>/g) || [];
+      for (const c of cells) { const t = cellTxt(c), p = avec.find(q => t === q.titre.replace(/\s+/g, ' ').trim()); if (!p) continue;
+        // même retrait et même police que le titre (sans la puce), petit italique gris
+        const ps = c.match(/<w:p[ >][\s\S]*?<\/w:p>/g) || [], last = ps.at(-1) || '';
+        let pPr = (/<w:pPr>[\s\S]*?<\/w:pPr>/.exec(last) || ['<w:pPr></w:pPr>'])[0].replace(/<w:numPr>[\s\S]*?<\/w:numPr>/, '').replace(/<w:spacing[^>]*\/>/, '').replace(/<w:rPr>[\s\S]*?<\/w:rPr>/, '');
+        if (/<w:numPr>/.test(last)) { const ind = /<w:ind [^>]*\/>/.exec(pPr); const left = ind && /w:(?:left|start)="(\d+)"/.exec(ind[0]); pPr = pPr.replace(/<w:ind [^>]*\/>/, '').replace('<w:pPr>', `<w:pPr><w:ind w:left="${left ? left[1] : 720}"/>`); }
+        pPr = pPr.replace('<w:pPr>', '<w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>');
+        const fonts = (/<w:rFonts [^>]*\/>/.exec(c) || [''])[0];
+        const para = `<w:p>${pPr}<w:r><w:rPr>${fonts}<w:i/><w:color w:val="555555"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr><w:t xml:space="preserve">${x(partsCourt(p))}</w:t></w:r></w:p>`;
+        return row.replace(c, c.replace(/<\/w:tc>$/, para + '</w:tc>')); }
+      return row; });
     xmlS = xmlS.replace(runRe('Name'), run => put(run, 'Name', names[k++]));
     xmlS = xmlS.replace(runRe('Class location'), run => put(run, 'Class location', [E.salle, E.adresse].filter(Boolean).join(' — ')));
     xmlS = xmlS.replace(runRe('Class date'), run => put(run, 'Class date', longDate(S.date)));
@@ -82,10 +97,13 @@ App.emr = (() => {
   // sujets distincts d'un formateur (une partie commune présentée aux deux sessions = un seul sujet à répéter)
   // participations (interviews, démonstrations) d'un sujet ; seuls ces sujets sont répétés par Zoom
   const partsOf = p => (p.parts ??= []);
+  const AUD = 'Participation de l’auditoire';
   const PLUR = {Interview: 'interviews', 'Démonstration': 'démonstrations', 'Vidéo': 'vidéos'};
-  const aRep = p => partsOf(p).filter(x => x !== 'Vidéo').length;   // les vidéos ne se répètent pas
+  const aRep = p => partsOf(p).filter(x => x === 'Interview' || x === 'Démonstration').length;   // vidéos et participation de l'auditoire ne se répètent pas
   const partsTxt = p => { const c = {}; for (const x of partsOf(p)) c[x] = (c[x] || 0) + 1;
-    return Object.entries(c).map(([k, n]) => n > 1 ? `${n} ${PLUR[k] || k}` : `une ${k.toLowerCase()}`).join(' et '); };
+    return Object.entries(c).map(([k, n]) => k === AUD ? 'participation de l’auditoire' : n > 1 ? `${n} ${PLUR[k] || k}` : `une ${k.toLowerCase()}`).join(' et '); };
+  // libellé court pour le programme Word : « Interview · 2 vidéos · Participation de l’auditoire »
+  const partsCourt = p => { const c = {}; for (const x of partsOf(p)) c[x] = (c[x] || 0) + 1; return Object.entries(c).map(([k, n]) => k !== AUD && n > 1 ? `${n} ${PLUR[k] || k}` : k).join(' · '); };
   // durée de répétition d'un formateur : par sujet distinct avec participation, 1 participation = durée de base, plusieurs = le double
   const repetMin = (E, f) => { const pas = Number(E.repetPas) || 10, vus = new Map();
     for (const {p} of f.parts) { const k = N(p.groupe + ' ' + p.titre), n = aRep(p); if (n) vus.set(k, Math.max(vus.get(k) || 0, n)); }
@@ -153,7 +171,7 @@ App.emr = (() => {
     try { E.lettre = await App.files.docxToHtml(file); api.save(); api.toast('Lettre importée : placez les champs (formateur, parties, répétition…) avec « Modifier la lettre »'); return true; }
     catch (e) { api.toast('Lecture impossible : ' + e.message, 'error'); return false; }
   }
-  return {partsOf, partsTxt, repetMin, store, PUBLIC, parseDocx, filledDocx, sessions, sujets, commune, formateurs, planRepet, values, lettreBytes, lettreNom, editLettre, importLettre, nomOf, keyOf, isMe, isA, moi, hFmt, longDate, N};
+  return {partsOf, partsTxt, partsCourt, repetMin, store, PUBLIC, parseDocx, filledDocx, sessions, sujets, commune, formateurs, planRepet, values, lettreBytes, lettreNom, editLettre, importLettre, nomOf, keyOf, isMe, isA, moi, hFmt, longDate, N};
 })();
 
 App.registerSkill({
@@ -216,8 +234,8 @@ App.registerSkill({
         ${S.parts.map((p, i) => p.type === 'groupe' ? `<tr><td></td><td></td><td colspan="4"><strong>${api.esc(p.titre)}</strong></td></tr>`
           : p.type !== 'sujet' ? `<tr class="muted"><td>${X.hFmt(p.heure)}</td><td></td><td colspan="2"${p.type === 'pause' ? ' style="font-weight:600"' : ''}>${api.esc(p.titre)} · ${p.duree} min</td><td></td><td></td></tr>`
           : `<tr data-i="${i}"><td>${X.hFmt(p.heure)}</td><td>${p.n}</td><td style="${p.groupe ? 'padding-left:22px' : ''}">${api.esc(p.titre)}${X.commune(E, S, p) ? ' <span class="pill" title="Partie commune aux deux sessions" style="background:#eef4fb">commune</span>' : ''}
-              <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:3px">${X.partsOf(p).map((x, j) => `<span class="pill" style="background:${x === 'Vidéo' ? '#e6f0fb' : '#fdf1e3'};display:inline-flex;gap:4px;align-items:center">${x === 'Vidéo' ? '▶ ' : ''}${x}<button class="btn ghost" data-prm="${j}" style="padding:0 3px;min-height:0;line-height:1" title="Retirer">✕</button></span>`).join('')}
-                <select data-padd style="width:auto;padding:1px 4px;font-size:.8rem"><option value="">+ interview / démo / vidéo</option><option>Interview</option><option>Démonstration</option><option>Vidéo</option></select></div></td>
+              <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:3px">${X.partsOf(p).map((x, j) => `<span class="pill" style="background:${x === 'Vidéo' ? '#e6f0fb' : x === 'Participation de l’auditoire' ? '#e8f5e9' : '#fdf1e3'};display:inline-flex;gap:4px;align-items:center">${x === 'Vidéo' ? '▶ ' : ''}${x}<button class="btn ghost" data-prm="${j}" style="padding:0 3px;min-height:0;line-height:1" title="Retirer">✕</button></span>`).join('')}
+                <select data-padd style="width:auto;padding:1px 4px;font-size:.8rem"><option value="">+ interview / démo / vidéo / auditoire</option><option>Interview</option><option>Démonstration</option><option>Vidéo</option><option>Participation de l’auditoire</option></select></div></td>
             <td style="text-align:right;white-space:nowrap">${p.duree} min</td><td title="${api.esc(codeTip[p.code] || '')}"><span class="pill">${api.esc(p.code)}</span></td>
             <td><input type="text" data-o list="ePers" value="${api.esc(orateurVal(p))}" placeholder="${p.code === 'An' ? 'Ancien : NOM Prénom' : 'NOM Prénom'}" style="min-width:170px${warn(S, p) ? ';border-color:#c0392b' : ''}">${warn(S, p) ? '<div class="small" style="color:#c0392b">⚠ pas ancien dans l’annuaire</div>' : p.asm ? `<div class="small muted">${api.esc(p.asm)}</div>` : ''}</td></tr>`).join('')}
         </tbody></table></div></div>`;
@@ -241,7 +259,7 @@ App.registerSkill({
             <label class="field"><span>Durée pour 1 participation (min)</span><input type="number" min="5" step="5" data-ef="repetPas" value="${E.repetPas || 10}"></label>
             <label class="field"><span>N° Zoom</span><input type="text" data-ef="zoom" value="${api.esc(E.zoom || '')}"></label>
             <label class="field"><span>Code secret</span><input type="text" data-ef="code" value="${api.esc(E.code || '')}"></label></div>
-          <p class="small muted" style="margin:0">Seuls les sujets avec une interview ou une démonstration sont répétés (ajoutez-les dans le programme avec « + interview / démo / vidéo » ; les vidéos ne demandent pas de répétition). Un créneau par formateur, dans l’ordre du programme : la durée de base pour une seule participation, le double s’il y en a plusieurs ; une partie commune aux deux sessions ne compte qu’une fois. Vous n’avez pas de créneau, ni le formateur A.</p></div></div>
+          <p class="small muted" style="margin:0">Seuls les sujets avec une interview ou une démonstration sont répétés (ajoutez-les dans le programme avec « + interview / démo / vidéo / auditoire » ; les vidéos et la participation de l’auditoire ne demandent pas de répétition). Un créneau par formateur, dans l’ordre du programme : la durée de base pour une seule participation, le double s’il y en a plusieurs ; une partie commune aux deux sessions ne compte qu’une fois. Vous n’avez pas de créneau, ni le formateur A.</p></div></div>
       ${SS.length ? '' : '<div class="notice" style="margin-bottom:14px">Aucune session : importez le programme Word de l’école des anciens et/ou de l’école des assistants.</div>'}
       ${SS.map(sessCard).join('')}
       <datalist id="ePers">${me ? `<option value="${api.esc(me.nom + ' ' + me.prenom)}">Responsable de circonscription (${api.esc(me.asm)})</option>` : ''}${anciens.filter(p => !me || X.keyOf(p) !== X.keyOf(me)).map(p => `<option value="${api.esc((p.nom || '').toUpperCase() + ' ' + (p.prenom || ''))}">${api.esc(p.assemblee || '')}</option>`).join('')}</datalist>
