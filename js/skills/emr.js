@@ -191,6 +191,8 @@ App.registerSkill({
     const X = App.emr, D = X.store(), st = App.emrState ??= {id: null};
     const draw = () => this.mount(el, api), save = () => api.save();
     const E = D.ecoles.find(e => e.id === st.id) || D.ecoles.at(-1); if (E) st.id = E.id;
+    // « 2027 EMR anciens », « 2027 EMR assistants » ou « 2027 EMR anciens et assistants »
+    const libE = e => { const p = ['anciens', 'assistants'].filter(k => (e.sessions || []).some(s => s.pub === k)); return `${e.annee || ''} EMR${p.length ? ' ' + p.join(' et ') : ''}`.trim(); };
     const head = `<div class="page-head"><div><h1>📖 École du ministère du Royaume</h1><p>Sessions des anciens et des assistants : formateurs, programmes complétés, lettres d’attribution et répétitions Zoom.</p></div></div>`;
     const newE = from => { const an = String(new Date().getMonth() >= 8 ? new Date().getFullYear() + 1 : new Date().getFullYear());
       const e = {id: api.uid(), annee: an, salle: from?.salle || '', adresse: from?.adresse || '', zoom: from?.zoom || '', code: '', repetDate: '', repetDebut: '', repetPas: from?.repetPas || 10, lier: true,
@@ -229,6 +231,7 @@ App.registerSkill({
     const ancienOf = p => anciens.find(a => X.keyOf(a) === X.keyOf(p));
     const warn = (S, p) => p.nom && !X.isMe(p) && !X.isA(S, p) && anciens.length && !ancienOf(p);
     const SS = X.sessions(E), F = X.formateurs(E);
+    const twin = D.ecoles.find(e => e !== E && String(e.annee) === String(E.annee) && (e.sessions || []).some(s => !E.sessions.some(t => t.pub === s.pub)));
     const codeTip = {'A/RC*': 'Formateur A (envoyé par la filiale), sinon le responsable de circonscription', 'RC/An#': 'Responsable de circonscription si la filiale a envoyé un formateur, sinon un ancien', An: 'Un ancien'};
     const orateurVal = p => [(p.nom || '').toUpperCase(), p.prenom].filter(Boolean).join(' ');
     const sessCard = S => {
@@ -253,11 +256,12 @@ App.registerSkill({
     };
     el.innerHTML = `${head}
       <div class="row" style="margin-bottom:12px;gap:8px;flex-wrap:wrap">
-        <select id="eSel" style="width:auto;font-weight:600">${D.ecoles.map(e => `<option value="${e.id}" ${e.id === E.id ? 'selected' : ''}>École ${api.esc(e.annee || '')}</option>`).join('')}</select>
+        <select id="eSel" style="width:auto;font-weight:600">${D.ecoles.map(e => `<option value="${e.id}" ${e.id === E.id ? 'selected' : ''}>${api.esc(libE(e))}</option>`).join('')}</select>
         <button class="btn" id="eNew">+ Nouvelle école</button><button class="btn" id="eImp">Importer un programme (Word)…</button>
         <span style="flex:1"></span><button class="btn primary" id="eLet">Lettres aux formateurs (ZIP)</button></div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;align-items:start;margin-bottom:14px">
-        <div class="card stack"><strong>École ${api.esc(E.annee || '')}</strong>
+        <div class="card stack"><strong>${api.esc(libE(E))}</strong>
+          ${twin ? `<div class="notice small" style="margin:0">Une autre école ${api.esc(E.annee || '')} existe (${api.esc(libE(twin))}). Pour que les parties communes aient les mêmes formateurs, les deux sessions doivent être dans la même école. <button class="btn" id="eMerge" style="margin-left:6px">Regrouper les deux écoles</button></div>` : ''}
           <div class="form-grid">
             <label class="field"><span>Année</span><input type="text" data-ef="annee" value="${api.esc(E.annee || '')}"></label>
             <label class="field"><span>Salle du Royaume</span><input type="text" data-ef="salle" value="${api.esc(E.salle || '')}"></label>
@@ -291,6 +295,11 @@ App.registerSkill({
     api.$('#eNew', el).onclick = () => { newE(E); draw(); };
     api.$('#eImp', el).onclick = () => importProg(E);
     el.querySelectorAll('[data-ef]').forEach(i => i.addEventListener('change', () => { E[i.dataset.ef] = i.value.trim(); save(); if (['annee'].includes(i.dataset.ef)) draw(); }));
+    if (api.$('#eMerge', el)) api.$('#eMerge', el).onclick = () => {
+      for (const s2 of twin.sessions || []) if (!E.sessions.some(t => t.pub === s2.pub)) E.sessions.push(s2);
+      for (const k of ['salle', 'adresse', 'zoom', 'code', 'repetDate', 'repetDebut']) if (!E[k] && twin[k]) E[k] = twin[k];
+      Object.assign(E.repet, twin.repet || {}, {...E.repet}); Object.assign(E.retours, twin.retours || {}, {...E.retours});
+      D.ecoles.splice(D.ecoles.indexOf(twin), 1); X.syncCommunes(E); save(); draw(); api.toast(`Écoles regroupées : ${libE(E)}`); };
     api.$('#eLier', el).onchange = e => { E.lier = e.target.checked; save(); if (E.lier) { X.syncCommunes(E); save(); draw(); } };
     const setOrateur = (S, p, v) => {
       const w = v.trim().split(/\s+/).filter(Boolean), up = w.filter(x => x === x.toUpperCase() && /\p{L}/u.test(x));
