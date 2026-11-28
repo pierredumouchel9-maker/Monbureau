@@ -263,7 +263,7 @@ App.registerSkill({
         <span style="flex:1"></span><button class="btn primary" id="eLet">Lettres aux formateurs (ZIP)</button></div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;align-items:start;margin-bottom:14px">
         <div class="card stack"><strong>${api.esc(libE(E))}</strong>
-          ${twin ? `<div class="notice small" style="margin:0">Une autre école ${api.esc(E.annee || '')} existe (${api.esc(libE(twin))}). Pour que les parties communes aient les mêmes formateurs, les deux sessions doivent être dans la même école. <button class="btn" id="eMerge" style="margin-left:6px">Regrouper les deux écoles</button></div>` : ''}
+          ${twin ? `<div class="notice small" style="margin:0">Une autre école ${api.esc(E.annee || '')} existe (${api.esc(libE(twin))}). Les parties communes sont déjà reliées entre les deux ; regroupez-les pour tout gérer sur une seule page (formateurs, lettres et répétitions communes). <button class="btn" id="eMerge" style="margin-left:6px">Regrouper les deux écoles</button></div>` : ''}
           <div class="form-grid">
             <label class="field"><span>Année</span><input type="text" data-ef="annee" value="${api.esc(E.annee || '')}"></label>
             <label class="field"><span>Salle du Royaume</span><input type="text" data-ef="salle" value="${api.esc(E.salle || '')}"></label>
