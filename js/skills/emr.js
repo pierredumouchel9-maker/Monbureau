@@ -84,12 +84,14 @@ App.emr = (() => {
   const sujets = S => (S.parts || []).filter(p => p.type === 'sujet');
   // partie de l'autre session qui porte le même titre (parties communes)
   // même titre (guillemets, ponctuation et majuscules ignorés) ; le titre de l'exposé départage s'il y a plusieurs candidats
-  const commune = (E, S, p) => { for (const o of E.sessions || []) if (o !== S) { const c = sujets(o).filter(x => N(x.titre) === N(p.titre));
+  // sessions reliées : celles de la même école et celles d'une autre école de la même année
+  const reliees = E => [...(E.sessions || []), ...store().ecoles.filter(e => e !== E && String(e.annee || '') === String(E.annee || '')).flatMap(e => e.sessions || [])];
+  const commune = (E, S, p) => { for (const o of reliees(E)) if (o !== S && o.pub !== S.pub) { const c = sujets(o).filter(x => N(x.titre) === N(p.titre));
     const q = c.find(x => N(x.groupe) === N(p.groupe)) || (c.length === 1 ? c[0] : null); if (q) return q; } return null; };
   // parties communes : un formateur (et ses participations) choisi dans une session est repris là où l'autre est vide
   function syncCommunes(E) {
     if (E.lier === false) return 0; let n = 0;
-    for (const S of E.sessions || []) for (const p of sujets(S)) { const q = commune(E, S, p); if (!q) continue;
+    for (const S of reliees(E)) for (const p of sujets(S)) { const q = commune(E, S, p); if (!q) continue;
       if (!p.nom && q.nom) { Object.assign(p, {nom: q.nom, prenom: q.prenom, asm: q.asm}); n++; }
       if (!(p.parts || []).length && (q.parts || []).length) p.parts = [...q.parts]; }
     return n;
@@ -266,7 +268,8 @@ App.registerSkill({
             <label class="field"><span>Année</span><input type="text" data-ef="annee" value="${api.esc(E.annee || '')}"></label>
             <label class="field"><span>Salle du Royaume</span><input type="text" data-ef="salle" value="${api.esc(E.salle || '')}"></label>
             <label class="field wide"><span>Adresse</span><input type="text" data-ef="adresse" value="${api.esc(E.adresse || '')}"></label></div>
-          <label class="row small"><input type="checkbox" id="eLier" ${E.lier !== false ? 'checked' : ''}> Mêmes formateurs pour les parties communes aux deux sessions</label></div>
+          <div class="row small" style="gap:8px;flex-wrap:wrap;align-items:center"><label class="row small"><input type="checkbox" id="eLier" ${E.lier !== false ? 'checked' : ''}> Mêmes formateurs pour les parties communes aux deux sessions</label>
+            <button class="btn" id="eSync" title="Recopie les formateurs et participations d’une session à l’autre pour les parties communes encore vides">↻ Recopier maintenant</button></div></div>
         <div class="card stack"><strong>Répétitions par Zoom</strong>
           <div class="form-grid">
             <label class="field"><span>Date des répétitions</span><input type="date" data-ef="repetDate" value="${E.repetDate || ''}"></label>
@@ -300,6 +303,13 @@ App.registerSkill({
       for (const k of ['salle', 'adresse', 'zoom', 'code', 'repetDate', 'repetDebut']) if (!E[k] && twin[k]) E[k] = twin[k];
       Object.assign(E.repet, twin.repet || {}, {...E.repet}); Object.assign(E.retours, twin.retours || {}, {...E.retours});
       D.ecoles.splice(D.ecoles.indexOf(twin), 1); X.syncCommunes(E); save(); draw(); api.toast(`Écoles regroupées : ${libE(E)}`); };
+    api.$('#eSync', el).onclick = () => {
+      const all = X.sessions(E), pubs = new Set(D.ecoles.filter(e => String(e.annee || '') === String(E.annee || '')).flatMap(e => (e.sessions || []).map(s => s.pub)));
+      if (pubs.size < 2) return api.toast('Il faut les deux programmes (anciens et assistants) pour l’année ' + (E.annee || '') + ' : importez celui qui manque.', 'error');
+      const lierAvant = E.lier; E.lier = true;
+      const nC = all.reduce((t, S) => t + X.sujets(S).filter(p => X.commune(E, S, p)).length, 0), n = X.syncCommunes(E);
+      E.lier = lierAvant === false ? true : lierAvant; save(); draw();
+      api.toast(`${nC} partie(s) commune(s) avec l’autre session · ${n} formateur(s) recopié(s)`); };
     api.$('#eLier', el).onchange = e => { E.lier = e.target.checked; save(); if (E.lier) { X.syncCommunes(E); save(); draw(); } };
     const setOrateur = (S, p, v) => {
       const w = v.trim().split(/\s+/).filter(Boolean), up = w.filter(x => x === x.toUpperCase() && /\p{L}/u.test(x));
