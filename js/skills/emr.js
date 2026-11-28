@@ -80,12 +80,20 @@ App.emr = (() => {
     return [...map.values()];
   }
   // sujets distincts d'un formateur (une partie commune présentée aux deux sessions = un seul sujet à répéter)
-  const nbSujets = f => new Set(f.parts.map(({p}) => N(p.groupe + ' ' + p.titre))).size;
+  // participations (interviews, démonstrations) d'un sujet ; seuls ces sujets sont répétés par Zoom
+  const partsOf = p => (p.parts ??= []);
+  const PLUR = {Interview: 'interviews', 'Démonstration': 'démonstrations'};
+  const partsTxt = p => { const c = {}; for (const x of partsOf(p)) c[x] = (c[x] || 0) + 1;
+    return Object.entries(c).map(([k, n]) => n > 1 ? `${n} ${PLUR[k] || k}` : `une ${k.toLowerCase()}`).join(' et '); };
+  // durée de répétition d'un formateur : par sujet distinct avec participation, 1 participation = durée de base, plusieurs = le double
+  const repetMin = (E, f) => { const pas = Number(E.repetPas) || 10, vus = new Map();
+    for (const {p} of f.parts) { const k = N(p.groupe + ' ' + p.titre), n = partsOf(p).length; if (n) vus.set(k, Math.max(vus.get(k) || 0, n)); }
+    return [...vus.values()].reduce((t, n) => t + (n > 1 ? 2 * pas : pas), 0); };
   function planRepet(E) {
     let t = toMin(E.repetDebut); if (t === null) return 0;
-    const pas = Number(E.repetPas) || 10; E.repet ??= {};
-    const L = formateurs(E); for (const f of L) { E.repet[f.key] = fmtH(t); t += pas * nbSujets(f); }
-    return L.length;
+    E.repet ??= {}; let n = 0;
+    for (const f of formateurs(E)) { const d = repetMin(E, f); if (!d) { delete E.repet[f.key]; continue; } E.repet[f.key] = fmtH(t); t += d; n++; }
+    return n;
   }
 
   /* ---------- Lettres ---------- */
@@ -95,10 +103,10 @@ App.emr = (() => {
     + '<p>Merci de me confirmer que tu acceptes cette attribution.</p><p><br></p><p>Ton frère dans la foi,</p><p>{{exp_prenom}} {{exp_nom}}</p>';
   const modele = E => E.lettre || NEUTRE;
   // « Renforcez votre amour pour Jésus » (titre d'exposé + partie) ; une partie commune présentée aux deux sessions = une seule ligne
-  const sujetTxt = p => !p.groupe ? `« ${p.titre} »` : /[\p{L}]$/u.test(p.groupe.replace(/[\s\u00a0]+$/, '')) ? `« ${p.groupe} ${p.titre} »` : `${p.groupe} — « ${p.titre} »`;
+  const sujetTxt = p => !p.groupe ? `« ${p.titre} »` : /[\p{L}]$/u.test(p.groupe.replace(/[\s\u00a0]+$/, '')) ? `« ${p.groupe} ${p.titre.replace(/^(Vos|Votre|Nos|Notre|Les|Le|La|L’|L'|Des|Ses|Son|Sa|Leurs?|Tes|Ton|Ta|Mes|Mon|Ma|Un|Une|Ceux|Celles?)\b/, w => w.toLowerCase())} »` : `${p.groupe} — « ${p.titre} »`;
   const quand = (S, p) => `${S.pub === 'anciens' ? 'école des anciens' : 'école des assistants'}${S.date ? ' du ' + longDate(S.date) : ''} à ${hFmt(p.heure)}`;
   const lignes = f => { const out = []; for (const {S, p} of f.parts) { const k = N(p.groupe + ' ' + p.titre), o = out.find(x => x.k === k); if (o) o.q.push(quand(S, p)); else out.push({k, p, q: [quand(S, p)]}); }
-    return out.map(x => { const t = `${sujetTxt(x.p)} (${x.p.duree} min) — ${x.q.join(' et ')}`; return t; }); };
+    return out.map(x => `${sujetTxt(x.p)} (${x.p.duree} min)${partsOf(x.p).length ? ', avec ' + partsTxt(x.p) : ''} — ${x.q.join(' et ')}`); };
   function values(E, f) {
     const SS = sessions(E), d = pub => SS.find(s => s.pub === pub)?.date;
     return {emr_annee: E.annee || '', emr_salle: E.salle || '', emr_lieu: !E.salle ? '' : /salle/i.test(E.salle) ? E.salle.replace(/^Salle/, 'salle') : `salle du Royaume de ${E.salle}`, emr_adresse: E.adresse || '',
@@ -112,7 +120,10 @@ App.emr = (() => {
     (m, at, a, b) => lignes(f).map(t => `<p${at}>${a}${api.esc(t)}${b}</p>`).join(''));
   async function lettreBytes(E, f) {
     const X = App.reunionPP, base = modele(E).replace(/<!--mf1-->/, '').replace(/ ?<img src="data:image[^>]+>/, '');
-    const html = App.pdf.merge(X.styleLetter(expandParts(base, f, E), E.presentation), App.fields.values({person: {prenom: f.prenom, nom: f.nom, assemblee: f.asm, civilite: 'Frère'}, emr: {E, f}}));
+    let src = expandParts(base, f, E);
+    // pas d'interview ni de démonstration : pas de répétition, les paragraphes Zoom sont retirés
+    if (!(E.repet || {})[f.key]) src = src.replace(/<p[^>]*>(?:(?!<\/p>)[\s\S])*?\{\{\s*emr_(?:repet_date|repet_heure|zoom|code)\s*\}\}(?:(?!<\/p>)[\s\S])*?<\/p>/g, '');
+    const html = App.pdf.merge(X.styleLetter(src, E.presentation), App.fields.values({person: {prenom: f.prenom, nom: f.nom, assemblee: f.asm, civilite: 'Frère'}, emr: {E, f}}));
     return X.onePage(html, `École du ministère du Royaume — ${nomOf(f)}`);
   }
   const lettreNom = (E, f) => App.pdf.fileName(`EMR ${E.annee || ''} - ${f.nom} ${f.prenom}`) + '.pdf';
@@ -141,7 +152,7 @@ App.emr = (() => {
     try { E.lettre = await App.files.docxToHtml(file); api.save(); api.toast('Lettre importée : placez les champs (formateur, parties, répétition…) avec « Modifier la lettre »'); return true; }
     catch (e) { api.toast('Lecture impossible : ' + e.message, 'error'); return false; }
   }
-  return {store, PUBLIC, parseDocx, filledDocx, sessions, sujets, commune, formateurs, nbSujets, planRepet, values, lettreBytes, lettreNom, editLettre, importLettre, nomOf, keyOf, isMe, isA, moi, hFmt, longDate, N};
+  return {partsOf, partsTxt, repetMin, store, PUBLIC, parseDocx, filledDocx, sessions, sujets, commune, formateurs, planRepet, values, lettreBytes, lettreNom, editLettre, importLettre, nomOf, keyOf, isMe, isA, moi, hFmt, longDate, N};
 })();
 
 App.registerSkill({
@@ -167,7 +178,7 @@ App.registerSkill({
       const docId = await api.docs.add(file, {module: 'emr', kind: 'emr-programme'});
       if (!S) { S = {id: api.uid(), pub, date: '', formateurA: ''}; e.sessions.push(S); }
       Object.assign(S, {docId, docName: file.name, parts: r.parts});
-      for (const p of X.sujets(S)) { const o = old[X.N(p.groupe + ' ' + p.titre)]; if (o) Object.assign(p, {nom: o.nom, prenom: o.prenom, asm: o.asm}); }
+      for (const p of X.sujets(S)) { const o = old[X.N(p.groupe + ' ' + p.titre)]; if (o) Object.assign(p, {nom: o.nom, prenom: o.prenom, asm: o.asm, parts: o.parts || []}); }
       if (r.annee) e.annee = r.annee;
       // parties communes déjà attribuées dans l'autre session : mêmes formateurs
       if (e.lier) for (const p of X.sujets(S)) if (!p.nom) { const q = X.commune(e, S, p); if (q?.nom) Object.assign(p, {nom: q.nom, prenom: q.prenom, asm: q.asm}); }
@@ -203,7 +214,9 @@ App.registerSkill({
         <div class="table-wrap"><table class="list"><thead><tr><th>Heure</th><th>N°</th><th>Sujet</th><th style="text-align:right">Durée</th><th>Code</th><th>Formateur</th></tr></thead><tbody>
         ${S.parts.map((p, i) => p.type === 'groupe' ? `<tr><td></td><td></td><td colspan="4"><strong>${api.esc(p.titre)}</strong></td></tr>`
           : p.type !== 'sujet' ? `<tr class="muted"><td>${X.hFmt(p.heure)}</td><td></td><td colspan="2"${p.type === 'pause' ? ' style="font-weight:600"' : ''}>${api.esc(p.titre)} · ${p.duree} min</td><td></td><td></td></tr>`
-          : `<tr data-i="${i}"><td>${X.hFmt(p.heure)}</td><td>${p.n}</td><td style="${p.groupe ? 'padding-left:22px' : ''}">${api.esc(p.titre)}${X.commune(E, S, p) ? ' <span class="pill" title="Partie commune aux deux sessions" style="background:#eef4fb">commune</span>' : ''}</td>
+          : `<tr data-i="${i}"><td>${X.hFmt(p.heure)}</td><td>${p.n}</td><td style="${p.groupe ? 'padding-left:22px' : ''}">${api.esc(p.titre)}${X.commune(E, S, p) ? ' <span class="pill" title="Partie commune aux deux sessions" style="background:#eef4fb">commune</span>' : ''}
+              <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:3px">${X.partsOf(p).map((x, j) => `<span class="pill" style="background:#fdf1e3;display:inline-flex;gap:4px;align-items:center">${x}<button class="btn ghost" data-prm="${j}" style="padding:0 3px;min-height:0;line-height:1" title="Retirer">✕</button></span>`).join('')}
+                <select data-padd style="width:auto;padding:1px 4px;font-size:.8rem"><option value="">+ interview / démo</option><option>Interview</option><option>Démonstration</option></select></div></td>
             <td style="text-align:right;white-space:nowrap">${p.duree} min</td><td title="${api.esc(codeTip[p.code] || '')}"><span class="pill">${api.esc(p.code)}</span></td>
             <td><input type="text" data-o list="ePers" value="${api.esc(orateurVal(p))}" placeholder="${p.code === 'An' ? 'Ancien : NOM Prénom' : 'NOM Prénom'}" style="min-width:170px${warn(S, p) ? ';border-color:#c0392b' : ''}">${warn(S, p) ? '<div class="small" style="color:#c0392b">⚠ pas ancien dans l’annuaire</div>' : p.asm ? `<div class="small muted">${api.esc(p.asm)}</div>` : ''}</td></tr>`).join('')}
         </tbody></table></div></div>`;
@@ -224,10 +237,10 @@ App.registerSkill({
           <div class="form-grid">
             <label class="field"><span>Date des répétitions</span><input type="date" data-ef="repetDate" value="${E.repetDate || ''}"></label>
             <label class="field"><span>Heure de la 1re répétition</span><input type="time" data-ef="repetDebut" value="${E.repetDebut || ''}"></label>
-            <label class="field"><span>Durée par sujet (min)</span><input type="number" min="5" step="5" data-ef="repetPas" value="${E.repetPas || 10}"></label>
+            <label class="field"><span>Durée pour 1 participation (min)</span><input type="number" min="5" step="5" data-ef="repetPas" value="${E.repetPas || 10}"></label>
             <label class="field"><span>N° Zoom</span><input type="text" data-ef="zoom" value="${api.esc(E.zoom || '')}"></label>
             <label class="field"><span>Code secret</span><input type="text" data-ef="code" value="${api.esc(E.code || '')}"></label></div>
-          <p class="small muted" style="margin:0">Un créneau par formateur, dans l’ordre du programme : la durée par sujet × le nombre de sujets différents (une partie commune présentée aux deux sessions ne compte qu’une fois). Vous n’avez pas de créneau, ni le formateur A.</p></div></div>
+          <p class="small muted" style="margin:0">Seuls les sujets avec une interview ou une démonstration sont répétés (ajoutez-les dans le programme avec « + interview / démo »). Un créneau par formateur, dans l’ordre du programme : la durée de base pour une seule participation, le double s’il y en a plusieurs ; une partie commune aux deux sessions ne compte qu’une fois. Vous n’avez pas de créneau, ni le formateur A.</p></div></div>
       ${SS.length ? '' : '<div class="notice" style="margin-bottom:14px">Aucune session : importez le programme Word de l’école des anciens et/ou de l’école des assistants.</div>'}
       ${SS.map(sessCard).join('')}
       <datalist id="ePers">${me ? `<option value="${api.esc(me.nom + ' ' + me.prenom)}">Responsable de circonscription (${api.esc(me.asm)})</option>` : ''}${anciens.filter(p => !me || X.keyOf(p) !== X.keyOf(me)).map(p => `<option value="${api.esc((p.nom || '').toUpperCase() + ' ' + (p.prenom || ''))}">${api.esc(p.assemblee || '')}</option>`).join('')}</datalist>
@@ -237,8 +250,8 @@ App.registerSkill({
           <button class="btn" id="eEdit">Modifier la lettre</button><button class="btn" id="eImpL">Importer ma lettre (Word)…</button></div></div>
         ${F.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>Formateur</th><th>Sujets</th><th>Répétition</th><th>Retours</th><th></th></tr></thead><tbody>
           ${F.map((f, i) => `<tr data-f="${i}"><td><strong>${api.esc(X.nomOf(f))}</strong><div class="small muted">${api.esc(f.asm || '')}</div></td>
-            <td class="small">${f.parts.map(({S, p}) => `${S.pub === 'anciens' ? 'Anc.' : 'Ass.'} ${X.hFmt(p.heure)} · ${api.esc(p.titre)} (${p.duree} min)`).join('<br>')}</td>
-            <td><input type="text" data-rep value="${api.esc(E.repet[f.key] || '')}" placeholder="ex. 19h10" style="width:90px"></td>
+            <td class="small">${f.parts.map(({S, p}) => `${S.pub === 'anciens' ? 'Anc.' : 'Ass.'} ${X.hFmt(p.heure)} · ${api.esc(p.titre)} (${p.duree} min)${X.partsOf(p).length ? ` · <span style="color:#b35c00">${api.esc(X.partsTxt(p))}</span>` : ''}`).join('<br>')}</td>
+            <td>${X.repetMin(E, f) ? `<input type="text" data-rep value="${api.esc(E.repet[f.key] || '')}" placeholder="ex. 19h10" style="width:90px"><div class="small muted">${X.repetMin(E, f)} min</div>` : '<span class="small muted">pas de répétition</span>'}</td>
             <td><label class="row small" style="white-space:nowrap"><input type="checkbox" data-ret ${E.retours[f.key] ? 'checked' : ''}> ${E.retours[f.key] ? 'Accepte' : 'En attente'}</label></td>
             <td><button class="btn" data-pdf>Lettre PDF</button></td></tr>`).join('')}</tbody></table></div>
           <div class="small muted">${F.filter(f => E.retours[f.key]).length}/${F.length} formateurs ont accepté.</div>` : '<p class="small muted" style="margin:0">Les formateurs apparaissent ici dès qu’ils sont attribués dans les programmes (sauf vous et le formateur A).</p>'}</div>`;
@@ -262,6 +275,10 @@ App.registerSkill({
       const S = E.sessions.find(s => s.id === card.dataset.s);
       card.querySelectorAll('[data-sf]').forEach(i => i.addEventListener('change', () => { S[i.dataset.sf] = i.value.trim(); save(); draw(); }));
       card.querySelectorAll('[data-o]').forEach(i => i.addEventListener('change', () => { setOrateur(S, S.parts[+i.closest('tr').dataset.i], i.value); save(); draw(); }));
+      // interviews / démonstrations (partie commune : reprises dans l'autre session si elle n'en a pas)
+      const sync = p => { if (E.lier === false) return; const q = X.commune(E, S, p); if (q) q.parts = [...X.partsOf(p)]; };
+      card.querySelectorAll('[data-padd]').forEach(x => x.addEventListener('change', () => { if (!x.value) return; const p = S.parts[+x.closest('tr').dataset.i]; X.partsOf(p).push(x.value); sync(p); save(); draw(); }));
+      card.querySelectorAll('[data-prm]').forEach(x => x.addEventListener('click', () => { const p = S.parts[+x.closest('tr').dataset.i]; X.partsOf(p).splice(+x.dataset.prm, 1); sync(p); save(); draw(); }));
       api.$('[data-reimp]', card).onclick = () => importProg(E, S.pub);
       api.$('[data-auto]', card).onclick = () => {
         let n = 0;
@@ -290,7 +307,7 @@ App.registerSkill({
       const n = X.planRepet(E); save(); draw(); api.toast(`${n} créneau(x) de répétition calculé(s)`); };
     for (const tr of el.querySelectorAll('[data-f]')) {
       const f = F[+tr.dataset.f];
-      api.$('[data-rep]', tr).onchange = e => { E.repet[f.key] = e.target.value.trim(); save(); };
+      if (api.$('[data-rep]', tr)) api.$('[data-rep]', tr).onchange = e => { E.repet[f.key] = e.target.value.trim(); save(); };
       api.$('[data-ret]', tr).onchange = e => { if (e.target.checked) E.retours[f.key] = true; else delete E.retours[f.key]; save(); draw(); };
       api.$('[data-pdf]', tr).onclick = async () => { try { api.download(X.lettreNom(E, f), new Blob([await X.lettreBytes(E, f)], {type: 'application/pdf'})); } catch (err) { console.error(err); api.toast('Erreur PDF : ' + err.message, 'error'); } };
     }
@@ -301,7 +318,7 @@ App.registerSkill({
       if (!F.length) return api.toast('Aucun formateur à qui écrire : attribuez d’abord les parties.', 'error');
       const nA = SS.flatMap(S => X.sujets(S).filter(p => warn(S, p))).length;
       if (nA && !await api.confirm('Formateurs à vérifier', `${nA} partie(s) ont un formateur qui n’est pas ancien dans l’annuaire (signalé ⚠). Produire quand même les lettres ?`, 'Produire')) return;
-      const sansRep = F.filter(f => !E.repet[f.key]).length;
+      const sansRep = F.filter(f => X.repetMin(E, f) && !E.repet[f.key]).length;
       if (sansRep && !await api.confirm('Répétitions', `${sansRep} formateur(s) n’ont pas d’heure de répétition. Produire quand même ?`, 'Produire')) return;
       try { const entries = []; for (const f of F) entries.push({name: X.lettreNom(E, f), bytes: new Uint8Array(await X.lettreBytes(E, f))});
         api.download(App.pdf.fileName(`EMR ${E.annee || ''} - lettres formateurs`) + '.zip', App.files.zip(entries)); api.toast(`${entries.length} lettre(s) dans le ZIP`); }
