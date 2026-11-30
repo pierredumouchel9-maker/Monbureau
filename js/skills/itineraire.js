@@ -171,7 +171,7 @@ App.registerSkill({
             return `${sep ? `<tr class="cyc-sep"><td colspan="11" style="background:#1f3f66;color:#fff;font-weight:600;padding:6px 10px;${i ? 'border-top:4px solid #fff' : ''}">Cycle ${api.esc(cycleName(A, h))} — ${h === 'A' ? 'septembre à février' : 'mars à août'}</td></tr>` : ''}<tr data-i="${i}" style="background:${bg};${now ? 'outline:2px solid var(--accent,#2f6fd6);' : ''}${late ? 'box-shadow:inset 5px 0 0 #d43131;' : ''}"${late ? ` title="À envoyer : ${[!r.s302 && 'S-302', !r.cour && 'lettre aux anciens'].filter(Boolean).join(', ')}"` : ''}>
               <td><strong>${w.n}</strong></td><td class="small" style="white-space:nowrap">${dd(w.s)} – ${dd(w.e)}</td>
               <td><input list="iList" data-f="libelle" value="${api.esc(r.libelle)}" style="width:100%;font-weight:${TXT[r.type] ? 700 : isV(r.type) ? 600 : 400};${TXT[r.type] ? `color:${TXT[r.type]}` : ''}">${isV(r.type) && !r.asm ? '<div class="small" style="color:var(--danger,#c00)">assemblée non reconnue</div>' : ''}</td>
-              <td><select data-f="type" style="min-width:140px">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}"${r.type === k ? ' selected' : ''}>${v.l}</option>`).join('')}</select></td>
+              <td><select data-f="type" style="min-width:140px">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}"${r.type === k ? ' selected' : ''}>${v.l}</option>`).join('')}</select>${JOUR1[r.type] ? `<div class="row small" style="gap:4px;margin-top:3px;flex-wrap:nowrap" title="${JOUR1[r.type]}"><span class="muted">${r.type === 'ar' ? '1er jour' : 'Jour'}</span><input type="date" data-f="jour" value="${r.jour || ''}" min="${iso(w.s)}" max="${iso(w.e)}" style="padding:2px 4px;width:auto"></div>` : ''}</td>
               <td><input data-f="note" value="${api.esc(r.note || '')}" style="width:100%"></td>
               <td><input data-f="zone" value="${api.esc(r.zone || '')}" title="${api.esc(r.vacNom || '')}" style="width:110px"></td>
               ${['s302', 'jw', 'cour'].map(k => `<td style="text-align:center;white-space:nowrap"><input type="checkbox" data-c="${k}"${r[k] ? ' checked' : ''}>${k !== 'jw' && isV(r.type) ? `<button class="btn" data-doc="${k}" title="${k === 's302' ? 'Préparer le S-302' : 'Préparer la lettre au CCA'}" style="padding:2px 6px;margin-left:3px">📄</button>${k === 'cour' && r.logement === false ? '<div class="small muted">sans logement</div>' : ''}${late && k !== 'jw' && !r[k] ? '<div class="small" style="color:#d43131;font-weight:600">à envoyer</div>' : ''}` : ''}</td>`).join('')}
@@ -481,6 +481,16 @@ App.registerSkill({
       f[iso(add(P, 1))] = 'Lundi de Pâques'; f[iso(add(P, 39))] = 'Ascension'; f[iso(add(P, 50))] = 'Lundi de Pentecôte';
       return f;
     }
+    // jours précis (calendrier) : Mémorial et assemblée de circonscription = 1 jour, assemblée régionale = 3 jours
+    const JOUR1 = {memorial: 'Jour du Mémorial (en rouge sur le calendrier)', ac: 'Jour de l’assemblée de circonscription (par défaut le dimanche)', ar: 'Premier des 3 jours de l’assemblée régionale (par défaut le vendredi)'};
+    const MOISN = {janvier: 0, fevrier: 1, mars: 2, avril: 3, mai: 4, juin: 5, juillet: 6, aout: 7, septembre: 8, octobre: 9, novembre: 10, decembre: 11};
+    function joursPrecis(r, w) {
+      let d0 = r.jour ? D(r.jour) : null;
+      if (!d0) { const t = api.norm(`${r.libelle} ${r.note}`), m = /(\d{1,2})\s*(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)/.exec(t) || /(\d{1,2})\/(\d{1,2})/.exec(t);
+        if (m) { const mo = isNaN(m[2]) ? MOISN[m[2]] : +m[2] - 1; for (let k = 0; k <= 5; k++) { const c = add(w.s, k); if (c.getDate() === +m[1] && c.getMonth() === mo) d0 = c; } } }
+      if (!d0) d0 = r.type === 'ar' ? add(w.s, 3) : r.type === 'ac' ? add(w.s, 5) : w.s;
+      return Array.from({length: r.type === 'ar' ? 3 : 1}, (_, k) => add(d0, k));
+    }
     const CAL = {visite: ['#f8cbad', '#1f2328'], src: ['#d9d9d9', '#1f2328'], vacances: ['#e2efda', '#1f2328'], repos: ['#e2efda', '#1f2328'], pp: ['#fde9e1', '#1f2328'],
       formation: ['#2e75b6', '#ffffff'], ac: ['#ffffff', '#c00000'], ar: ['#ffffff', '#c00000'], memorial: ['#ffffff', '#c00000'], autre: ['#f2f2f2', '#1f2328']};
     async function calendrier(Y) {
@@ -492,7 +502,10 @@ App.registerSkill({
       const ink = hex('#1f2328'), mute = hex('#7a7f87'), grid = hex('#9aa3ad'), red = hex('#c00000'), we = hex('#dce4f2'), headBg = hex('#d9e1f2');
       // jour → semaine de l'itinéraire (mardi → dimanche)
       const byDay = {};
-      for (const A of store().annees) A.semaines.forEach((r, i) => { if (!r.libelle && r.type === 'autre') return; const w = weekOf(A, i); for (let k = 0; k <= 5; k++) byDay[iso(add(w.s, k))] = {r, key: A.id + ':' + i}; });
+      const dayEv = {};   // Mémorial, AC, AR : sur leur(s) jour(s), en rouge gras, sans bloc
+      for (const A of store().annees) A.semaines.forEach((r, i) => { if (!r.libelle && r.type === 'autre') return; const w = weekOf(A, i);
+        if (JOUR1[r.type]) { for (const d of joursPrecis(r, w)) dayEv[iso(d)] = r; return; }
+        for (let k = 0; k <= 5; k++) byDay[iso(add(w.s, k))] = {r, key: A.id + ':' + i}; });
       const label = r => { const t = isV(r.type) && r.asm ? r.asm : String(r.libelle || '').split(/\s[*(]|\s-\s|\s\d+\s*min/)[0]; return t.trim(); };
       const F = feries(Y), JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'], MOIS = ['JANVIER', 'FÉVRIER', 'MARS', 'AVRIL', 'MAI', 'JUIN', 'JUILLET', 'AOÛT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DÉCEMBRE'];
       page.drawText(String(Y), {x: M, y: H - M - 24, size: 26, font: B, color: red});
@@ -506,11 +519,12 @@ App.registerSkill({
         const mt = T(MOIS[m]); page.drawText(mt, {x: x0 + (colW - B.widthOfTextAtSize(mt, 7.5)) / 2, y: top - headH + 5, size: 7.5, font: B, color: ink});
         // jours
         for (let d = 1; d <= nd; d++) {
-          const dt = new Date(Y, m, d), k = iso(dt), y0 = top - headH - d * rowH, wd = dt.getDay(), fer = F[k], blk = byDay[k];
+          const dt = new Date(Y, m, d), k = iso(dt), y0 = top - headH - d * rowH, wd = dt.getDay(), ev = dayEv[k], fer = F[k], blk = byDay[k];
           if (wd === 0 || wd === 6) { page.drawRectangle({x: x0, y: y0, width: dayW, height: rowH, color: we}); if (!blk) page.drawRectangle({x: x0 + dayW, y: y0, width: evW, height: rowH, color: we}); }
           const fz = Math.min(6.6, rowH * .5);
-          page.drawText(T(`${JOURS[wd]} ${String(d).padStart(2, '0')}`), {x: x0 + 2.5, y: y0 + (rowH - fz) / 2 + 1, size: fz, font: fer ? B : R, color: fer ? red : ink});
-          if (!blk) {
+          page.drawText(T(`${JOURS[wd]} ${String(d).padStart(2, '0')}`), {x: x0 + 2.5, y: y0 + (rowH - fz) / 2 + 1, size: fz, font: fer || ev ? B : R, color: fer || ev ? red : ink});
+          if (ev && !blk) { let t = label(ev); if (B.widthOfTextAtSize(T(t), 4.4) > evW - 3) t = t.replace(/assembl[ée]e\s+r[ée]gionale/i, 'AR').replace(/assembl[ée]e\s+de\s+circonscription/i, 'AC'); let z = 6; while (z > 3.8 && B.widthOfTextAtSize(T(t), z) > evW - 3) z -= .2; page.drawText(fit(t, B, z, evW - 3), {x: x0 + dayW + 2, y: y0 + (rowH - z) / 2 + 1, size: z, font: B, color: red}); }
+          else if (!blk) {
             if (fer) page.drawText(fit(fer, R, 4.6, evW - (wd === 1 ? 11 : 3)), {x: x0 + dayW + 2, y: y0 + (rowH - 4.6) / 2 + 1, size: 4.6, font: R, color: mute});
             if (wd === 1) { const n = String(isoWeek(dt)); page.drawText(n, {x: x0 + colW - 2 - R.widthOfTextAtSize(n, 5.2), y: y0 + (rowH - 5.2) / 2 + 1, size: 5.2, font: R, color: mute}); }
           }
@@ -523,13 +537,17 @@ App.registerSkill({
           let e = d; while (e < nd && byDay[iso(new Date(Y, m, e + 1))]?.key === b.key) e++;
           const [bg, fg] = CAL[b.r.type] || CAL.autre, yTop = top - headH - (d - 1) * rowH, h = (e - d + 1) * rowH;
           page.drawRectangle({x: x0 + dayW, y: yTop - h, width: evW, height: h, color: hex(bg), borderColor: grid, borderWidth: .5});
-          const txt = label(b.r); let z = 6.2;
+          const txt = label(b.r), extra = b.r.type === 'src' ? [b.r.note, b.r.tache].map(v => String(v || '').trim()).filter(Boolean).join(' · ') : ''; let z = 6.2;
           while (z > 3.6 && T(txt).split(/\s+/).some(w2 => B.widthOfTextAtSize(w2, z) > evW - 3)) z -= .2;   // le mot le plus long tient sur la largeur
           let lines = wrap(txt, B, z, evW - 3);
           while (lines.length * z * 1.15 > h - 2 && z > 3.6) { z -= .2; lines = wrap(txt, B, z, evW - 3); }
           lines = lines.slice(0, Math.max(1, Math.floor((h - 2) / (z * 1.15))));
-          const yc = yTop - h / 2 + (lines.length * z * 1.15) / 2 - z;
+          // visite SRC : raison et nom du SRC (remarque, tâche) en petit sous le nom
+          let xl = []; const z2 = Math.min(4.8, z * .85);
+          if (extra) { xl = wrap(extra, R, z2, evW - 3); const room = Math.floor((h - 2 - lines.length * z * 1.15) / (z2 * 1.15)); xl = xl.slice(0, Math.max(0, room)); }
+          const totH = lines.length * z * 1.15 + xl.length * z2 * 1.15, yc = yTop - h / 2 + totH / 2 - z;
           lines.forEach((l, j) => page.drawText(l, {x: x0 + dayW + (evW - B.widthOfTextAtSize(l, z)) / 2, y: yc - j * z * 1.15 + 1, size: z, font: B, color: hex(fg)}));
+          xl.forEach((l, j) => page.drawText(l, {x: x0 + dayW + (evW - R.widthOfTextAtSize(l, z2)) / 2, y: yc - lines.length * z * 1.15 - j * z2 * 1.15 + 1, size: z2, font: R, color: hex(fg)}));
           d = e + 1;
         }
         page.drawRectangle({x: x0, y: top - headH - 31 * rowH, width: colW, height: 31 * rowH, borderColor: grid, borderWidth: .6});
@@ -537,7 +555,7 @@ App.registerSkill({
       }
       // légende
       let lx = M; const ly = M - 2;
-      for (const [k, l] of [['visite', 'Visite'], ['src', 'Visite SRC'], ['vacances', 'Vacances / repos'], ['pp', 'Semaine PP'], ['formation', 'Formation / école'], ['ac', 'Assemblée / Mémorial'], ['autre', 'Autre']]) {
+      for (const [k, l] of [['visite', 'Visite'], ['src', 'Visite SRC'], ['vacances', 'Vacances / repos'], ['pp', 'Semaine PP'], ['formation', 'Formation / école'], ['ac', 'Assemblée / Mémorial (jour en rouge)'], ['autre', 'Autre']]) {
         const [bg, fg] = CAL[k]; page.drawRectangle({x: lx, y: ly, width: 10, height: 7, color: hex(bg), borderColor: grid, borderWidth: .4});
         page.drawText(T(l), {x: lx + 13, y: ly + 1, size: 6.2, font: R, color: k === 'ac' ? red : ink}); lx += 18 + R.widthOfTextAtSize(T(l), 6.2) + 10; }
       page.drawRectangle({x: lx, y: ly, width: 10, height: 7, color: we}); page.drawText(T('Week-end'), {x: lx + 13, y: ly + 1, size: 6.2, font: R, color: ink}); lx += 60;
