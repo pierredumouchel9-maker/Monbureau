@@ -294,12 +294,37 @@ App.annuaire = (() => {
   const GUESS = [
     ['email', /mail|courriel/], ['nom_complet', /nom.*prenom|prenom.*nom|nom complet|participant/], ['prenom', /prenom/],
     ['nom', /^nom$|nom de famille/], ['civilite', /^(f s|f|civilite|frere soeur|titre)$/], ['fixe', /fixe|domicile/], ['telephone', /\btel\b|telephone|portable|mobile|gsm/],
-    ['fonction', /^(fonction|fct|a ass|attribution|role|privilege)$/], ['assemblee', /assemblee|congregation/], ['naissance', /date de naiss|naissance|ne le/], ['bapteme', /jour bapt|date de bapt|date bapt|bapteme le/], ['bapteme', /bapteme|bapt/], ['cp', /^cp$|code postal/], ['ville', /^ville$|commune|localite/], ['adresse', /adresse/]
+    ['fonction', /^(fonction|fct|a ass|attribution|role|privilege)$/], ['resp', /^responsabilites?$/], ['assemblee', /assemblee|congregation/], ['naissance', /date de naiss|naissance|ne le/], ['bapteme', /jour bapt|date de bapt|date bapt|bapteme le/], ['bapteme', /bapteme|bapt/], ['cp', /^cp$|code postal/], ['ville', /^ville$|commune|localite/], ['adresse', /adresse/]
   ];
   // Fiches présentées à la verticale (« Nom : DUPONT » ou « Nom » | « DUPONT » sur deux colonnes, une fiche après l'autre) :
   // on les transforme en tableau classique, une ligne par personne.
   const LABELS = [['nom', /^nom( de famille)?$/], ['prenom', /^prenoms?$/], ['nom_complet', /^(nom et prenom|nom prenom|prenom nom|nom complet|proclamateur)$/], ['adresse', /^adresse$/], ['cp', /^(cp|code postal|cp ville|cp et ville|code postal ville|code postal et ville)$/], ['ville', /^(ville|commune)$/], ['fixe', /^(fixe|tel fixe|telephone fixe|domicile|tel domicile)$/], ['telephone', /^(tel|telephone|portable|mobile|gsm|tel portable)$/], ['email', /^(mail|e mail|email|courriel)$/], ['naissance', /^(date de naissance|naissance|ne le|nee le)$/], ['bapteme', /^(date de bapteme|bapteme|baptise le|baptisee le)$/], ['fonction', /^(fonction|privilege)$/], ['assemblee', /^(assemblee|congregation)$/]];
   const HEAD_OF = {nom: 'Nom', prenom: 'Prénom', nom_complet: 'Nom et prénom', adresse: 'Adresse', cp: 'Code postal', ville: 'Ville', telephone: 'Portable', fixe: 'Fixe', email: 'Mail', naissance: 'Date de naissance', bapteme: 'Date de baptême', fonction: 'Fonction', assemblee: 'Assemblée'};
+  /* Responsabilités en blocs côte à côte (ex. « CCA » | « Secrétaire », chacun avec Nom, E-mail, Téléphone, une ligne par assemblée) :
+     une ligne par personne, avec sa responsabilité et la fonction d'ancien. */
+  const ROLE_OF = t => { const n = api.norm(t); return /coordinat|\bcca\b/.test(n) ? 'CCA' : /secretaire/.test(n) ? 'Secrétaire' : /predication/.test(n) ? 'Resp. Prédication' : /\bclh\b/.test(n) ? 'CLH' : String(t || '').trim(); };
+  const ROLES_ANCIEN = ['CCA', 'Secrétaire', 'Resp. Prédication'];
+  function rolesToTable(sheet) {
+    const rows = sheet.rows, nn = c => api.norm(String(c ?? '')).trim();
+    for (let h = 1; h < Math.min(rows.length, 20); h++) {
+      const head = rows[h] || [], nomIdx = head.map((c, i) => nn(c) === 'nom' || nn(c) === 'nom et prenom' ? i : -1).filter(i => i >= 0);
+      if (nomIdx.length < 2) continue;
+      const up = rows[h - 1] || [], starts = up.map((c, i) => String(c ?? '').trim() && i >= nomIdx[0] - 1 ? i : -1).filter(i => i >= 0);
+      if (starts.length < 2) continue;
+      const blocks = starts.map((st, k) => ({role: ROLE_OF(up[st]), from: st, to: (starts[k + 1] ?? Math.max(head.length, ...rows.slice(h).map(r => r.length))) - 1}));
+      const common = head.map((c, i) => i < blocks[0].from && String(c ?? '').trim() ? i : -1).filter(i => i >= 0);
+      const w = blocks[0].to - blocks[0].from + 1;
+      const outHead = [...common.map(i => head[i]), ...Array.from({length: w}, (_, k) => head[blocks[0].from + k]), 'Fonction', 'Responsabilité'];
+      const out = [outHead];
+      for (const r of rows.slice(h + 1)) for (const b of blocks) {
+        const vals = Array.from({length: w}, (_, k) => b.from + k <= b.to ? r[b.from + k] ?? '' : '');
+        if (!String(vals[head.slice(b.from, b.to + 1).findIndex(c => /^nom/.test(nn(c)))] ?? '').trim()) continue;
+        out.push([...common.map(i => r[i] ?? ''), ...vals, ROLES_ANCIEN.includes(b.role) ? 'Ancien' : '', b.role]);
+      }
+      return {...sheet, rows: out};
+    }
+    return sheet;
+  }
   function verticalToTable(sheet) {
     const cells = [];
     for (const r of sheet.rows) {
@@ -321,14 +346,14 @@ App.annuaire = (() => {
     }
     return {name: sheet.name + ' (fiches)', rows: [keys.map(k => HEAD_OF[k]), ...recs.map(r => keys.map(k => r[k] ?? ''))]};
   }
-  const TARGETS = [{key: 'nom_complet', label: 'Prénom et nom dans une seule colonne'}, ...FIELDS.filter(f => f.key !== 'notes')];
+  const TARGETS = [{key: 'nom_complet', label: 'Prénom et nom dans une seule colonne'}, ...FIELDS.filter(f => f.key !== 'notes'), {key: 'resp', label: 'Responsabilité (CCA, secrétaire…)'}];
 
   async function importFlow(onDone, mode = 'import') {
     const compare = mode === 'compare';
     const file = await api.pickFile('.xlsx,.xlsm,.csv,.tsv,.pdf,.docx,.txt'); if (!file) return;
     let sheets;
     try { sheets = await App.files.readTable(file); } catch (e) { return api.toast('Lecture impossible : ' + e.message, 'error'); }
-    sheets = sheets.filter(s => s.rows.some(r => r.some(c => String(c).trim()))).map(verticalToTable);
+    sheets = sheets.filter(s => s.rows.some(r => r.some(c => String(c).trim()))).map(verticalToTable).map(rolesToTable);
     if (!sheets.length) return api.toast('Le fichier ne contient aucune donnée.', 'error');
     // Ligne des titres = celle des 20 premières qui contient le plus de titres reconnus (pas d'@ ni de longs textes).
     const isTitle = c => { const t = String(c ?? '').trim(); return t && t.length < 40 && !/@|\d{4,}/.test(t) && GUESS.some(([, re]) => re.test(api.norm(t))); };
@@ -425,7 +450,7 @@ App.annuaire = (() => {
             // Portables (06, 07) et fixes rangés chacun à sa place, même s'ils sont mélangés dans une colonne
             const tl = App.files.telsIn(get('telephone') + ' ' + get('fixe'));
             const tel = tl.mob[0] || (!tl.fixe.length ? get('telephone') : ''), fixe = tl.fixe[0] || (!tl.mob.length && !tl.fixe.length ? get('fixe') : '');
-            people.push({civilite: civ(get('civilite')), prenom, nom: nom.toUpperCase(), naissance: parseDate(raw('naissance')), bapteme: parseDate(raw('bapteme')), fonction: fct(get('fonction')), assemblee: cong || api.$('#impCong', b).value.trim().toUpperCase(), telephone: tel, fixe,
+            people.push({civilite: civ(get('civilite')), prenom, nom: nom.toUpperCase(), naissance: parseDate(raw('naissance')), bapteme: parseDate(raw('bapteme')), fonction: fct(get('fonction')), resp: get('resp') ? ROLE_OF(get('resp')) : undefined, assemblee: cong || api.$('#impCong', b).value.trim().toUpperCase(), telephone: tel, fixe,
               email: get('email').replace(/,/g, '.').replace(/\s+/g, ''), adresse: adr, cp: cpv, ville: vil ? vil.toUpperCase() : ''});
           }
           // Dédoublonnage dans le fichier lui-même puis contre l'annuaire.
@@ -451,17 +476,19 @@ App.annuaire = (() => {
       }});
     if (!result) return;
     if (compare) { if (await compareFlow(result.unique, result.mapped, file.name) && onDone) onDone(); return; }
-    for (const p of result.toAdd) { api.data.persons.push({id: api.uid(), ...p}); ensureCongregation(p.assemblee); }
-    for (const p of result.toMerge) { const q = result.existing.find(p); for (const f in p) if (!q[f] && p[f]) q[f] = p[f]; ensureCongregation(p.assemblee); }
+    const addRole = (q, role) => { if (role) q.resp = [...new Set([...(Array.isArray(q.resp) ? q.resp : []), role])]; };
+    for (const {resp, ...p} of result.toAdd) { const q = {id: api.uid(), ...p}; api.data.persons.push(q); addRole(q, resp); ensureCongregation(p.assemblee); }
+    for (const {resp, ...p} of result.toMerge) { const q = result.existing.find(p); for (const f in p) if (!q[f] && p[f]) q[f] = p[f]; addRole(q, resp); ensureCongregation(p.assemblee); }
     api.save(); api.toast(`${result.toAdd.length} ajout(s), ${result.toMerge.length} fiche(s) complétée(s)`);
     if (onDone) onDone();
   }
 
   /* ---------- Mise à jour par comparaison ---------- */
-  const COMPARED = ['civilite', 'naissance', 'bapteme', 'fonction', 'statut', 'telephone', 'fixe', 'email', 'adresse', 'cp', 'ville', 'assemblee'];
-  const labelOf = k => (FIELDS.find(f => f.key === k) || {label: k}).label;
-  const shown = (k, v) => (k === 'naissance' || k === 'bapteme') ? fmtDate(v) : k === 'statut' ? (v ? v : 'Proclamateur') : (v || '');
+  const COMPARED = ['civilite', 'naissance', 'bapteme', 'fonction', 'resp', 'statut', 'telephone', 'fixe', 'email', 'adresse', 'cp', 'ville', 'assemblee'];
+  const labelOf = k => k === 'resp' ? 'Responsabilité' : (FIELDS.find(f => f.key === k) || {label: k}).label;
+  const shown = (k, v) => Array.isArray(v) ? v.join(', ') : (k === 'naissance' || k === 'bapteme') ? fmtDate(v) : k === 'statut' ? (v ? v : 'Proclamateur') : (v || '');
   function same(k, a, b) {
+    if (k === 'resp') return !b || (Array.isArray(a) ? a : []).includes(b);   // une responsabilité du fichier s'ajoute à celles de la fiche
     a = String(a || ''); b = String(b || '');
     if (k === 'telephone' || k === 'fixe') return a.replace(/\D/g, '').replace(/^33/, '0') === b.replace(/\D/g, '').replace(/^33/, '0');
     if (k === 'email') return a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -478,7 +505,7 @@ App.annuaire = (() => {
     const modifs = [];
     for (const p of unique) {
       const q = byKey.find(p); if (!q) continue;
-      const changes = fields.filter(k => p[k] !== undefined && !same(k, q[k], p[k])).map(k => ({k, old: q[k] || '', val: p[k] || '', kind: !q[k] ? 'ajout' : !p[k] && !explicit.has(k) ? 'vide' : 'modif'}));
+      const changes = fields.filter(k => p[k] !== undefined && !same(k, q[k], p[k])).map(k => ({k, old: q[k] || '', val: p[k] || '', kind: k === 'resp' ? 'ajout' : !q[k] ? 'ajout' : !p[k] && !explicit.has(k) ? 'vide' : 'modif'}));
       if (changes.length) modifs.push({person: q, changes});
     }
     const inScope = q => !congs.length || congs.includes(api.norm(q.assemblee));
@@ -527,8 +554,11 @@ App.annuaire = (() => {
           return plan; }}] : [])]});
     if (!plan) return false;
     const addedP = [];
-    for (const i of plan.add) { const p = {id: api.uid(), ...nouveaux[i]}; api.data.persons.push(p); addedP.push(p); ensureCongregation(p.assemblee); }
-    for (const id of plan.mod) { const [i, j] = id.split('.').map(Number); const m = modifs[i], c = m.changes[j]; m.person[c.k] = c.k === 'nom' ? c.val.toUpperCase() : c.val; if (c.k === 'assemblee') ensureCongregation(c.val); if (c.k === 'fonction') m.person.fctAt = Date.now(); }
+    // responsabilité unique dans une assemblée (CCA, secrétaire, resp. prédication) : retirée à celui qui l'avait
+    const giveRole = (p, role) => { if (ROLES_ANCIEN.includes(role)) for (const q of api.data.persons) if (q !== p && api.norm(q.assemblee) === api.norm(p.assemblee) && (q.resp || []).includes(role)) q.resp = q.resp.filter(r => r !== role);
+      p.resp = [...new Set([...(Array.isArray(p.resp) ? p.resp : []), role])]; };
+    for (const i of plan.add) { const {resp, ...rest} = nouveaux[i]; const p = {id: api.uid(), ...rest}; api.data.persons.push(p); addedP.push(p); ensureCongregation(p.assemblee); if (resp) giveRole(p, resp); }
+    for (const id of plan.mod) { const [i, j] = id.split('.').map(Number); const m = modifs[i], c = m.changes[j]; if (c.k === 'resp') { giveRole(m.person, c.val); continue; } m.person[c.k] = c.k === 'nom' ? c.val.toUpperCase() : c.val; if (c.k === 'assemblee') ensureCongregation(c.val); if (c.k === 'fonction') m.person.fctAt = Date.now(); }
     const del = new Set(plan.del.map(i => absents[i]));
     if (del.size) api.data.persons = api.data.persons.filter(q => !del.has(q));
     const cyc = App.circo?.noteListChanges ? App.circo.noteListChanges(addedP, [...del], fileName) : 0;
