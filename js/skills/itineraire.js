@@ -7,10 +7,10 @@ App.fields.register('visite', 'Semaine spéciale', [
 /* Itinéraire : planning des semaines de l'année de service (visites, vacances, assemblées, semaines PP, formations…),
    avec suivi des formulaires (S-302, jw.org, courrier) et des tâches. Les dates se calculent semaine par semaine
    à partir du premier mardi : déplacer une ligne déplace la visite, les dates suivent. */
-/* Rappels d'envoi : le S-302 au plus tard 6 mois avant la semaine de la visite, la lettre aux anciens (« Cour. »)
+/* Rappels d'envoi : le S-302 au plus tard 4 mois avant la semaine de la visite, la lettre aux anciens (« Cour. »)
    au plus tard 6 semaines avant. Le rappel apparaît 3 semaines avant la date limite et reste tant que ce n'est pas envoyé. */
 App.itineraire = {
-  DELAIS: {s302: {mois: 6, lib: 'S-302'}, cour: {jours: 42, lib: 'lettre aux anciens'}},
+  DELAIS: {s302: {mois: 4, lib: 'S-302'}, cour: {jours: 42, lib: 'lettre aux anciens'}},
   AVANCE: 21,
   limite(s, k) { const d = new Date(s); const D = this.DELAIS[k]; if (D.mois) d.setMonth(d.getMonth() - D.mois); else d.setDate(d.getDate() - D.jours); return d; },
   alerts() {
@@ -156,7 +156,7 @@ App.registerSkill({
 
     function retards(A) {
       const L = App.itineraire.alerts().filter(x => x.A === A); if (!L.length) return '';
-      return `<div class="notice ${L.some(x => x.retard) ? 'danger' : 'warn'}" style="margin-bottom:12px"><strong>⚠ Courriers à envoyer</strong> <span class="small">— S-302 au moins 6 mois avant la visite, lettre aux anciens au moins 6 semaines avant</span>
+      return `<div class="notice ${L.some(x => x.retard) ? 'danger' : 'warn'}" style="margin-bottom:12px"><strong>⚠ Courriers à envoyer</strong> <span class="small">— S-302 au moins 4 mois avant la visite, lettre aux anciens au moins 6 semaines avant</span>
         <ul style="margin:6px 0 0 18px;padding:0">${L.map(x => { const w = weekOf(A, x.i);
           return `<li style="margin-bottom:4px"><strong>${api.esc(x.r.asm || x.r.libelle)}</strong> — visite sem. ${w.n}, du ${dd(w.s)} au ${dd(w.e)}
             ${x.items.map(it => `<div style="color:${it.retard ? 'var(--danger,#c00)' : '#9a5b00'}">${it.retard ? '⛔' : it.jours <= 7 ? '⏰' : '🕒'} ${api.esc(App.itineraire.echeance(it))} <button class="btn" data-goto="${x.i}" data-k="${it.k}" style="padding:1px 8px">${it.k === 's302' ? 'S-302' : 'Lettre'}</button></div>`).join('')}</li>`; }).join('')}</ul></div>`;
