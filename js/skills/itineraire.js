@@ -171,7 +171,7 @@ App.registerSkill({
             return `${sep ? `<tr class="cyc-sep"><td colspan="11" style="background:#1f3f66;color:#fff;font-weight:600;padding:6px 10px;${i ? 'border-top:4px solid #fff' : ''}">Cycle ${api.esc(cycleName(A, h))} — ${h === 'A' ? 'septembre à février' : 'mars à août'}</td></tr>` : ''}<tr data-i="${i}" style="background:${bg};${now ? 'outline:2px solid var(--accent,#2f6fd6);' : ''}${late ? 'box-shadow:inset 5px 0 0 #d43131;' : ''}"${late ? ` title="À envoyer : ${[!r.s302 && 'S-302', !r.cour && 'lettre aux anciens'].filter(Boolean).join(', ')}"` : ''}>
               <td><strong>${w.n}</strong></td><td class="small" style="white-space:nowrap">${dd(w.s)} – ${dd(w.e)}</td>
               <td><input list="iList" data-f="libelle" value="${api.esc(r.libelle)}" style="width:100%;font-weight:${TXT[r.type] ? 700 : isV(r.type) ? 600 : 400};${TXT[r.type] ? `color:${TXT[r.type]}` : ''}">${isV(r.type) && !r.asm ? '<div class="small" style="color:var(--danger,#c00)">assemblée non reconnue</div>' : ''}</td>
-              <td><select data-f="type" style="min-width:140px">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}"${r.type === k ? ' selected' : ''}>${v.l}</option>`).join('')}</select>${precis(r) ? `<div class="row small" style="gap:4px;margin-top:3px;flex-wrap:nowrap" title="${precis(r)}"><span class="muted">${r.type === 'ar' ? '1er jour' : 'Jour'}</span><input type="date" data-f="jour" value="${r.jour || ''}" min="${iso(add(w.s, -1))}" max="${iso(w.e)}" style="padding:2px 4px;width:auto"></div>` : ''}</td>
+              <td><select data-f="type" style="min-width:140px">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}"${r.type === k ? ' selected' : ''}>${v.l}</option>`).join('')}</select>${precis(r) ? `<div class="row small" style="gap:4px;margin-top:3px;flex-wrap:nowrap" title="${precis(r)}"><span class="muted">${r.type === 'ar' ? '1er jour' : isEMR(r) ? 'Du' : 'Jour'}</span><input type="date" data-f="jour" value="${r.jour || ''}" min="${iso(add(w.s, -1))}" max="${iso(w.e)}" style="padding:2px 4px;width:auto">${isEMR(r) ? `<span class="muted">au</span><input type="date" data-f="jourFin" value="${r.jourFin || ''}" min="${iso(add(w.s, -1))}" max="${iso(w.e)}" style="padding:2px 4px;width:auto" title="Dernier jour de l’école (vide = un seul jour)">` : ''}</div>${isEMR(r) ? `<div class="small muted">${emrLib(r)}</div>` : ''}` : ''}</td>
               <td><input data-f="note" value="${api.esc(r.note || '')}" style="width:100%"></td>
               <td><input data-f="zone" value="${api.esc(r.zone || '')}" title="${api.esc(r.vacNom || '')}" style="width:110px"></td>
               ${['s302', 'jw', 'cour'].map(k => `<td style="text-align:center;white-space:nowrap"><input type="checkbox" data-c="${k}"${r[k] ? ' checked' : ''}>${k !== 'jw' && isV(r.type) ? `<button class="btn" data-doc="${k}" title="${k === 's302' ? 'Préparer le S-302' : 'Préparer la lettre au CCA'}" style="padding:2px 6px;margin-left:3px">📄</button>${k === 'cour' && r.logement === false ? '<div class="small muted">sans logement</div>' : ''}${late && k !== 'jw' && !r[k] ? '<div class="small" style="color:#d43131;font-weight:600">à envoyer</div>' : ''}` : ''}</td>`).join('')}
@@ -487,14 +487,17 @@ App.registerSkill({
     const isEMR = r => r.type === 'formation' && /\bemr\b|ecole du ministere/.test(api.norm(r.libelle));
     const isESP = r => r.type === 'formation' && /\besp\b|ecole des pionniers|ecole pour les pionniers/.test(api.norm(r.libelle)) && !/prepar/.test(api.norm(r.libelle));
     const isPrep = r => r.type === 'formation' && /prepar/.test(api.norm(r.libelle));
+    // « EMR RC » (école pour les responsables de circonscription), « EMR anciens », « EMR assistants »
+    const emrLib = r => { const t = api.norm(`${r.libelle} ${r.note}`); return /\brc\b|responsables? de circonscription/.test(t) ? 'EMR RC' : /assistant/.test(t) ? 'EMR assistants' : /ancien/.test(t) ? 'EMR anciens' : 'EMR'; };
     const precis = r => JOUR1[r.type] || (isEMR(r) ? 'Jour(s) de l’école du ministère du Royaume (par défaut repris du module EMR, sinon le samedi)' : '');
     // jours de formation EMR : dates des sessions du module École du ministère du Royaume tombant dans la semaine
     function joursEMR(r, w) {
-      const t = api.norm(r.libelle), want = /assistant/.test(t) ? 'assistants' : /ancien/.test(t) ? 'anciens' : '';
+      const t = api.norm(r.libelle), want = /\brc\b|responsables? de circonscription/.test(t) ? 'rc' : /assistant/.test(t) ? 'assistants' : /ancien/.test(t) ? 'anciens' : '';
       const ds = (api.data.modules?.emr?.ecoles || []).flatMap(e => e.sessions || []).filter(x => x.date && (!want || x.pub === want)).map(x => D(x.date)).filter(d => d >= add(w.s, -1) && d <= w.e);
       return [...new Map(ds.map(d => [iso(d), d])).values()].sort((a, b) => a - b);
     }
     function joursPrecis(r, w) {
+      if (isEMR(r) && r.jour && r.jourFin && r.jourFin > r.jour) { const out = []; for (let d = D(r.jour); d <= D(r.jourFin); d = add(d, 1)) out.push(d); return out; }
       if (isEMR(r) && !r.jour) { const e = joursEMR(r, w); if (e.length) return e; }
       let d0 = r.jour ? D(r.jour) : null;
       if (!d0) { const t = api.norm(`${r.libelle} ${r.note}`), m = /(\d{1,2})\s*(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)/.exec(t) || /(\d{1,2})\/(\d{1,2})/.exec(t);
@@ -562,7 +565,7 @@ App.registerSkill({
           let xl = []; const z2 = Math.min(4.8, z * .85);
           if (b.pp) {
             // « EMR » ou « MÉMORIAL » en rouge gras en face du ou des jours concernés ; « Semaine PP » dans la partie libre du bloc
-            const ev2 = b.r.type === 'memorial' ? 'MÉMORIAL' : 'EMR', rows = [];
+            const ev2 = b.r.type === 'memorial' ? 'MÉMORIAL' : emrLib(b.r), rows = [];
             for (let dd2 = d; dd2 <= e; dd2++) if (dayRed[iso(new Date(Y, m, dd2))]) rows.push(dd2 - d);
             const zr = Math.min(6, rowH * .5); let zz = zr; while (zz > 3.8 && B.widthOfTextAtSize(T(ev2), zz) > evW - 3) zz -= .2;
             for (const r0 of rows) { const yy = yTop - (r0 + .5) * rowH - zz * .35; page.drawText(T(ev2), {x: x0 + dayW + (evW - B.widthOfTextAtSize(T(ev2), zz)) / 2, y: yy, size: zz, font: B, color: red}); }
