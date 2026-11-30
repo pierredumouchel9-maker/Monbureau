@@ -358,6 +358,7 @@ App.circo = (() => {
 
   function dashboard(el, state) {
     const S = store(), cycles = sortedCycles();
+    syncNvpro(cycles);
     if (!cycles.length) {
       el.innerHTML = `<div class="page-head"><div><h1>📊 Circonscription</h1><p>Analyse par cycle, fiches d'assemblée et préparation des visites.</p></div></div>
         <div class="card stack" style="max-width:640px"><strong>Commencer</strong>
@@ -1117,8 +1118,21 @@ App.circo = (() => {
   // Nouveaux proclamateurs (Nv.pro) = nouveaux PNB du cycle (un nouveau proclamateur n'est pas encore baptisé), d'après la liste des proclamateurs
   function nvproCount(c, asm) {
     const rows = membersAt(asm, c).map(p => ({p, e: entry(c, p)})).filter(r => !DEPARTS.includes(r.e.evt));
-    if (!rows.length) return null;
+    if (!rows.some(r => !r.e.$new)) return null;   // liste des proclamateurs pas encore tenue pour ce cycle
     return rows.filter(r => { const pv = prevStatut(c, r.p), ev = r.e.evt || autoEvt(pv, r.e.statut); return ev === 'Nouveau PNB' || sigList(c, r.p, r.e, pv, ev).includes('Nouveau PNB'); }).length;
+  }
+  // Tableau de bord : Nv.pro rempli d'après la liste des proclamateurs (case vide, ou valeur déjà mise automatiquement ;
+  // une valeur tapée à la main n'est jamais remplacée)
+  function syncNvpro(cs) {
+    let n2 = 0;
+    for (const c of cs) for (const a of store().assemblees.filter(x => !isGroup(x))) {
+      const v = nvproCount(c, a); if (v === null) continue;
+      c.valeurs[a] ??= {}; c.autoNv ??= {};
+      const cur = n(c.valeurs[a].nvpro), auto = c.autoNv[a];
+      if ((cur === null || (auto !== undefined && cur === auto)) && cur !== v) { c.valeurs[a].nvpro = v; c.autoNv[a] = v; n2++; }
+    }
+    if (n2) api.save();
+    return n2;
   }
   async function ficheAsmPdf(name) {
     const {PDFDocument, StandardFonts, rgb} = window.PDFLib, T = t => App.pdf.clean(String(t ?? ''));
@@ -1750,6 +1764,7 @@ App.circo = (() => {
       if (!sel || !sel.length) return;
       c.valeurs[asm] ??= {};
       for (const [k, , v] of vals) if (sel.includes(k)) c.valeurs[asm][k] = v;
+      if (sel.includes('nvpro')) (c.autoNv ??= {})[asm] = c.valeurs[asm].nvpro;   // reste calculé automatiquement ensuite
       api.save(); api.toast(`${sel.length} valeur(s) reportée(s) dans le cycle ${c.code}`);
     });
   }
