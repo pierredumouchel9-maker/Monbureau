@@ -560,11 +560,18 @@ App.registerSkill({
           lines = lines.slice(0, Math.max(1, Math.floor((h - 2) / (z * 1.15))));
           // visite SRC : raison et nom du SRC (remarque, tâche) en petit sous le nom
           let xl = []; const z2 = Math.min(4.8, z * .85);
-          if (b.pp) { const ev2 = label(b.r).replace(/assembl[ée]e/i, 'Ass.'); const zr = Math.min(z, 5.6); const lr = wrap(ev2, B, zr, evW - 3);
-            const room = Math.floor((h - 2 - lines.length * z * 1.15) / (zr * 1.15)); const ok = lr.slice(0, Math.max(0, room));
-            const tot = lines.length * z * 1.15 + ok.length * zr * 1.15, y1 = yTop - h / 2 + tot / 2 - z;
-            lines.forEach((l, j) => page.drawText(l, {x: x0 + dayW + (evW - B.widthOfTextAtSize(l, z)) / 2, y: y1 - j * z * 1.15 + 1, size: z, font: B, color: hex(fg)}));
-            ok.forEach((l, j) => page.drawText(l, {x: x0 + dayW + (evW - B.widthOfTextAtSize(l, zr)) / 2, y: y1 - lines.length * z * 1.15 - j * zr * 1.15 + 1, size: zr, font: B, color: red}));
+          if (b.pp) {
+            // « EMR » ou « MÉMORIAL » en rouge gras en face du ou des jours concernés ; « Semaine PP » dans la partie libre du bloc
+            const ev2 = b.r.type === 'memorial' ? 'MÉMORIAL' : 'EMR', rows = [];
+            for (let dd2 = d; dd2 <= e; dd2++) if (dayRed[iso(new Date(Y, m, dd2))]) rows.push(dd2 - d);
+            const zr = Math.min(6, rowH * .5); let zz = zr; while (zz > 3.8 && B.widthOfTextAtSize(T(ev2), zz) > evW - 3) zz -= .2;
+            for (const r0 of rows) { const yy = yTop - (r0 + .5) * rowH - zz * .35; page.drawText(T(ev2), {x: x0 + dayW + (evW - B.widthOfTextAtSize(T(ev2), zz)) / 2, y: yy, size: zz, font: B, color: red}); }
+            // plus grande plage de lignes libres pour « Semaine PP »
+            const n = e - d + 1, used = new Set(rows); let best = [0, -1], cur = null;
+            for (let r0 = 0; r0 <= n; r0++) { if (r0 < n && !used.has(r0)) { cur ??= r0; } else if (cur !== null) { if (r0 - cur > best[1] - best[0] + 1) best = [cur, r0 - 1]; cur = null; } }
+            if (best[1] >= best[0]) { const hh = (best[1] - best[0] + 1) * rowH, top2 = yTop - best[0] * rowH; let z3 = 6.2, ll = wrap('Semaine PP', B, z3, evW - 3);
+              while (ll.length * z3 * 1.15 > hh - 2 && z3 > 3.6) { z3 -= .2; ll = wrap('Semaine PP', B, z3, evW - 3); }
+              if (ll.length * z3 * 1.15 <= hh) { const y1 = top2 - hh / 2 + (ll.length * z3 * 1.15) / 2 - z3; ll.forEach((l, jj) => page.drawText(l, {x: x0 + dayW + (evW - B.widthOfTextAtSize(l, z3)) / 2, y: y1 - jj * z3 * 1.15 + 1, size: z3, font: B, color: hex(fg)})); } }
             d = e + 1; continue; }
           if (extra) { xl = wrap(extra, R, z2, evW - 3); const room = Math.floor((h - 2 - lines.length * z * 1.15) / (z2 * 1.15)); xl = xl.slice(0, Math.max(0, room)); }
           const totH = lines.length * z * 1.15 + xl.length * z2 * 1.15, yc = yTop - h / 2 + totH / 2 - z;
