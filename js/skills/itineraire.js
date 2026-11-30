@@ -89,7 +89,10 @@ App.registerSkill({
         let s0 = localDay(x.start_date); if (s0.getDay() === 5) s0 = add(s0, 1);   // départ « après la classe » du vendredi
         const e0 = localDay(x.end_date); const p = per[k] ??= {zone: x.zones.replace('Zone ', ''), nom: x.description, s: s0, e: e0};
         if (s0 < p.s) p.s = s0; if (e0 > p.e) p.e = e0; }
-      return Object.values(per);
+      const res = Object.values(per);
+      // gardées pour le calendrier PDF (utilisable hors connexion ensuite)
+      const C = store().vacCache ??= {}; for (const p of res) { const k = `${p.zone}|${p.nom}|${iso(p.s)}`; C[k] = {zone: p.zone, nom: p.nom, s: iso(p.s), e: iso(p.e)}; } api.save();
+      return res;
     }
     const zonesLabel = z => { z = [...new Set(z)].sort(); return !z.length ? '' : z.length === 1 ? `Zone ${z[0]}` : z.length === 3 ? 'Zone A, B et C' : `Zones ${z[0]} et ${z[1]}`; };
     function applyVacances(A, per) {
@@ -526,10 +529,14 @@ App.registerSkill({
         const [k0, k1] = isESP(r) ? [-1, 4] : [0, 5];
         for (let k = k0; k <= k1; k++) byDay[iso(add(w.s, k))] = {r, key: A.id + ':' + i}; });
       const label = r => { const t = isV(r.type) && r.asm ? r.asm : String(r.libelle || '').split(/\s[*(]|\s-\s|\s\d+\s*min/)[0]; return t.trim(); };
+      // vacances scolaires (zones A, B, C) : site de l'Éducation nationale, sinon les périodes déjà gardées
+      try { await fetchVacances(Y - 1); await fetchVacances(Y); } catch (e) { console.warn('Vacances scolaires hors connexion', e); }
+      const VAC = Object.values(store().vacCache || {}).map(p => ({zone: p.zone, s: D(p.s), e: D(p.e)})).filter(p => p.s.getFullYear() <= Y && p.e.getFullYear() >= Y);
+      const ZC = {A: hex('#e69138'), B: hex('#3d85c6'), C: hex('#6aa84f')};
       const F = feries(Y), JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'], MOIS = ['JANVIER', 'FÉVRIER', 'MARS', 'AVRIL', 'MAI', 'JUIN', 'JUILLET', 'AOÛT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DÉCEMBRE'];
       page.drawText(String(Y), {x: M, y: H - M - 24, size: 26, font: B, color: red});
       if (App.circoNom()) { const t = T(`Itinéraire — ${App.circoNom()}`); page.drawText(t, {x: W - M - B.widthOfTextAtSize(t, 10), y: H - M - 16, size: 10, font: B, color: hex('#1f3f66')}); }
-      const top = H - M - 34, headH = 16, colW = (W - 2 * M) / 12, dayW = colW * .42, evW = colW - dayW, rowH = (top - headH - M - 16) / 31;
+      const top = H - M - 34, headH = 16, colW = (W - 2 * M) / 12, dayW = colW * .46, evW = colW - dayW, rowH = (top - headH - M - 16) / 31;
       const fit = (t, f, z, w) => { t = T(t); while (t.length > 1 && f.widthOfTextAtSize(t, z) > w) t = t.slice(0, -1); return t; };
       const wrap = (t, f, z, w) => { const out = []; let cur = ''; for (const word of T(t).split(/\s+/)) { const n = cur ? cur + ' ' + word : word; if (f.widthOfTextAtSize(n, z) <= w) cur = n; else { if (cur) out.push(cur); cur = f.widthOfTextAtSize(word, z) <= w ? word : fit(word, f, z, w); } } if (cur) out.push(cur); return out; };
       for (let m = 0; m < 12; m++) {
@@ -541,7 +548,8 @@ App.registerSkill({
           const dt = new Date(Y, m, d), k = iso(dt), y0 = top - headH - d * rowH, wd = dt.getDay(), ev = dayEv[k], fer = F[k], blk = byDay[k];
           if (wd === 0 || wd === 6) { page.drawRectangle({x: x0, y: y0, width: dayW, height: rowH, color: we}); if (!blk) page.drawRectangle({x: x0 + dayW, y: y0, width: evW, height: rowH, color: we}); }
           const fz = Math.min(6.6, rowH * .5);
-          page.drawText(T(`${JOURS[wd]} ${String(d).padStart(2, '0')}`), {x: x0 + 2.5, y: y0 + (rowH - fz) / 2 + 1, size: fz, font: fer || ev || dayRed[k] ? B : R, color: fer || ev || dayRed[k] ? red : ink});
+          ['A', 'B', 'C'].forEach((z, zi) => { if (VAC.some(p => p.zone === z && dt >= p.s && dt < p.e)) page.drawRectangle({x: x0 + .7 + zi * 1.9, y: y0, width: 1.3, height: rowH, color: ZC[z]}); });
+          page.drawText(T(`${JOURS[wd]} ${String(d).padStart(2, '0')}`), {x: x0 + 5.8, y: y0 + (rowH - fz) / 2 + 1, size: fz, font: fer || ev || dayRed[k] ? B : R, color: fer || ev || dayRed[k] ? red : ink});
           if (ev && !blk) { let t = label(ev); if (B.widthOfTextAtSize(T(t), 4.4) > evW - 3) t = t.replace(/assembl[ée]e\s+r[ée]gionale/i, 'AR').replace(/assembl[ée]e\s+de\s+circonscription/i, 'AC'); let z = 6; while (z > 3.8 && B.widthOfTextAtSize(T(t), z) > evW - 3) z -= .2; page.drawText(fit(t, B, z, evW - 3), {x: x0 + dayW + 2, y: y0 + (rowH - z) / 2 + 1, size: z, font: B, color: red}); }
           else if (!blk) {
             if (fer) page.drawText(fit(fer, R, 4.6, evW - (wd === 1 ? 11 : 3)), {x: x0 + dayW + 2, y: y0 + (rowH - 4.6) / 2 + 1, size: 4.6, font: R, color: mute});
@@ -587,11 +595,13 @@ App.registerSkill({
       }
       // légende
       let lx = M; const ly = M - 2;
-      for (const [k, l] of [['visite', 'Visite'], ['src', 'Visite SRC'], ['vacances', 'Vacances / repos'], ['pp', 'Semaine PP (dont Mémorial et EMR, jours en rouge)'], ['formation', 'École des pionniers (lun.–sam.)'], ['prep', 'Préparation'], ['ac', 'AC, AR (jours en rouge)'], ['autre', 'Autre']]) {
+      for (const [k, l] of [['visite', 'Visite'], ['src', 'Visite SRC'], ['vacances', 'Vacances / repos'], ['pp', 'Semaine PP, Mémorial, EMR'], ['formation', 'École des pionniers'], ['prep', 'Préparation'], ['ac', 'AC, AR'], ['autre', 'Autre']]) {
         const [bg, fg] = k === 'prep' ? ['#bdd7ee', '#1f3f66'] : CAL[k]; page.drawRectangle({x: lx, y: ly, width: 10, height: 7, color: hex(bg), borderColor: grid, borderWidth: .4});
         page.drawText(T(l), {x: lx + 13, y: ly + 1, size: 6.2, font: R, color: k === 'ac' ? red : ink}); lx += 18 + R.widthOfTextAtSize(T(l), 6.2) + 10; }
       page.drawRectangle({x: lx, y: ly, width: 10, height: 7, color: we}); page.drawText(T('Week-end'), {x: lx + 13, y: ly + 1, size: 6.2, font: R, color: ink}); lx += 60;
-      page.drawText(T('Jours fériés en rouge · n° de semaine le lundi'), {x: lx, y: ly + 1, size: 6.2, font: R, color: mute});
+      if (VAC.length) { page.drawText(T('Vacances scolaires :'), {x: lx, y: ly + 1, size: 6.2, font: R, color: ink}); lx += R.widthOfTextAtSize(T('Vacances scolaires :'), 6.2) + 4;
+        for (const z of ['A', 'B', 'C']) { page.drawRectangle({x: lx, y: ly - .5, width: 1.6, height: 8, color: ZC[z]}); page.drawText(`zone ${z}`, {x: lx + 4, y: ly + 1, size: 6.2, font: R, color: ink}); lx += 34; } lx += 6; }
+      page.drawText(T('Jours en rouge : fériés, Mémorial, EMR, AC, AR · école des pionniers du lundi au samedi · n° de semaine le lundi'), {x: M, y: 5, size: 5.5, font: R, color: mute});
       const pied = T(`Mon Bureau${App.circoPied()} · imprimé le ${api.dateLongue()}`); page.drawText(pied, {x: W - M - R.widthOfTextAtSize(pied, 5.5), y: 5, size: 5.5, font: R, color: mute});
       return new Blob([await doc.save()], {type: 'application/pdf'});
     }
