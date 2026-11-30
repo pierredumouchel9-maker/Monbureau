@@ -381,7 +381,7 @@ App.circo = (() => {
     };
     el.innerHTML = `${header('dashboard')}<div class="page-head"><div><p style="margin:0" class="muted">${api.esc(c.libelle || 'Cycle ' + c.code)}</p></div>
       <div class="row"><select id="cCycle" style="width:auto">${cycles.map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>Cycle ${x.code}</option>`).join('')}</select>
-        <button class="btn" id="cNew">+ Cycle</button><button class="btn" id="cImp">Importer</button><button class="btn" id="cCsv">Exporter (CSV)</button><button class="btn" id="cPdf" title="Tous les indicateurs du cycle, par assemblée, sur une page A4 paysage">Bilan PDF du cycle</button>
+        <button class="btn" id="cNew">+ Cycle</button><button class="btn" id="cImp">Importer</button><button class="btn" id="cCsv">Exporter (CSV)</button><button class="btn" id="cPdf" title="Tous les indicateurs du cycle, par assemblée, sur une page A4 paysage">Bilan PDF du cycle</button><button class="btn" id="cFiches" title="La fiche de chaque assemblée (indicateurs du dernier cycle et fiche) dans un seul PDF">Fiches assemblées (PDF)</button>
         <button class="btn ${state.edit ? 'primary' : ''}" id="cEdit">${state.edit ? 'Terminer la saisie' : 'Saisir / corriger'}</button></div></div>
       <div class="grid" style="margin-bottom:16px">
         ${[['procl', 'Proclamateurs'], ['pp', 'Pionniers permanents'], ['sem', 'Assistance semaine'], ['bapt', 'Baptêmes']].map(([k, lab]) => `
@@ -435,6 +435,11 @@ App.circo = (() => {
     api.$('#cImp', el).addEventListener('click', () => importFlow(redraw));
     api.$('#cNew', el).addEventListener('click', () => newCycle(nc => { state.cycle = nc.id; state.edit = true; redraw(); }));
     api.$('#cEdit', el).addEventListener('click', () => { state.edit = !state.edit; if (!state.edit) api.toast('Saisie enregistrée'); redraw(); });
+    api.$('#cFiches', el).addEventListener('click', async () => {
+      try { const {PDFDocument} = window.PDFLib, out = await PDFDocument.create();
+        for (const a of store().assemblees.filter(x => !isGroup(x))) { const src = await PDFDocument.load(await ficheAsmPdf(a)); for (const pg of await out.copyPages(src, src.getPageIndices())) out.addPage(pg); }
+        out.setTitle('Fiches assemblées'); api.download(App.pdf.fileName('Fiches assemblées') + '.pdf', await out.save(), 'application/pdf'); }
+      catch (e) { console.error(e); api.toast('PDF impossible : ' + e.message, 'error'); } });
     api.$('#cPdf', el).addEventListener('click', async () => {
       try { api.download(App.pdf.fileName(`Bilan circonscription ${c.code}`) + '.pdf', await cyclePdf(c, state.groups), 'application/pdf'); }
       catch (e) { console.error(e); api.toast('PDF impossible : ' + e.message, 'error'); }
@@ -1107,6 +1112,64 @@ App.circo = (() => {
       top += ah + 12; }
     page.drawText(T(`Mon Bureau${App.circoPied()} · ${asm} · cycle ${c.code} · imprimé le ${api.dateLongue()}`), {x: M, y: 12, size: 7, font: R, color: mute});
   }
+  /* ---------- Fiche assemblée (PDF, A4 portrait) : indicateurs du dernier cycle (écart avec le précédent),
+     responsables, puis la fiche de l'assemblée (salle, places, communes, témoignage public…) ---------- */
+  async function ficheAsmPdf(name) {
+    const {PDFDocument, StandardFonts, rgb} = window.PDFLib, T = t => App.pdf.clean(String(t ?? ''));
+    const S = store(), f = S.fiches[name] || {}, cy = sortedCycles(), c = cy.at(-1), pv = c ? prevCycle(c) : null;
+    const doc = await PDFDocument.create(), R = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
+    doc.setTitle(T(`Fiche assemblée ${name}`));
+    const W = 595.28, H = 841.89, M = 40, hex = h => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
+    const ink = hex('#1f2328'), mute = hex('#6b7280'), blue = hex('#1f3f66'), line = hex('#d0d7de'), soft = hex('#f6f8fb'), green = hex('#1a7f37'), red = hex('#c0392b');
+    let page = doc.addPage([W, H]), y = H - M;
+    const tw = (t, fo, z) => fo.widthOfTextAtSize(T(t), z);
+    const fit = (t, fo, z, w) => { t = T(t); if (fo.widthOfTextAtSize(t, z) <= w) return t; while (t.length > 1 && fo.widthOfTextAtSize(t + '…', z) > w) t = t.slice(0, -1); return t + '…'; };
+    const wrap = (t, fo, z, w) => { const out = []; for (const para of String(t ?? '').split(/\r?\n/).map(T)) { let cur = ''; for (const wd of para.split(/\s+/)) { const nx = cur ? cur + ' ' + wd : wd; if (fo.widthOfTextAtSize(nx, z) <= w) cur = nx; else { if (cur) out.push(cur); cur = wd; } } out.push(cur); } return out; };
+    const txt = (t, x, yy, o = {}) => page.drawText(o.w ? fit(t, o.font || R, o.size || 9, o.w) : T(t), {x, y: yy, size: o.size || 9, font: o.font || R, color: o.color || ink});
+    const right = (t, xr, yy, o = {}) => txt(t, xr - tw(t, o.font || R, o.size || 9), yy, o);
+    const need = h => { if (y - h < M + 16) { page = doc.addPage([W, H]); y = H - M; } };
+    const titre = (t) => { need(30); y -= 8; txt(t, M, y - 10, {font: B, size: 11.5, color: blue}); y -= 15; page.drawLine({start: {x: M, y}, end: {x: W - M, y}, thickness: .6, color: line}); y -= 8; };
+    // en-tête
+    if (App.circoNom()) { txt(App.circoNom().toUpperCase(), M, y - 9, {font: B, size: 8.5, color: mute}); y -= 14; }
+    txt(name, M, y - 20, {font: B, size: 22, color: blue}); right(c ? `Cycle ${c.code}` : 'Aucun cycle', W - M, y - 18, {font: B, size: 12, color: blue}); y -= 28;
+    txt(`Fiche assemblée${f.numero ? ' · n° ' + f.numero : ''}${c && c.libelle ? ' · ' + c.libelle : ''}`, M, y - 8, {size: 9, color: mute, w: W - 2 * M}); y -= 12;
+    page.drawLine({start: {x: M, y}, end: {x: W - M, y}, thickness: 1, color: blue}); y -= 4;
+    // indicateurs du dernier cycle, groupe par groupe
+    titre(c ? `Indicateurs du cycle ${c.code}${pv ? ` (écart avec ${pv.code})` : ''}` : 'Indicateurs');
+    if (!c) { txt('Aucun cycle importé.', M, y - 8, {color: mute}); y -= 18; }
+    else {
+      const cols = 4, gap = 5, bw = (W - 2 * M - (cols - 1) * gap) / cols, bh = 26;
+      for (const g of GROUPS) {
+        const inds = IND.filter(i => i.g === g); need(14 + Math.ceil(inds.length / cols) * (bh + gap));
+        txt(g, M, y - 8, {font: B, size: 8, color: mute}); y -= 11;
+        inds.forEach((ind, k) => { const col = k % cols, x = M + col * (bw + gap); if (col === 0 && k) y -= bh + gap;
+          const v = n(c.valeurs[name]?.[ind.k]), p = pv ? n(pv.valeurs[name]?.[ind.k]) : null, ratio = RATIO[ind.k] ? n(c.valeurs[name]?.[RATIO[ind.k]]) : null;
+          page.drawRectangle({x, y: y - bh, width: bw, height: bh, color: soft, borderColor: line, borderWidth: .5});
+          txt(ind.t || ind.l, x + 5, y - 10, {size: 7, color: mute, w: bw - 10});
+          txt(v === null ? '—' : fmt(v), x + 5, y - 22, {font: B, size: 12, color: v === null ? mute : blue});
+          const sub = [ratio && v !== null ? Math.round(v / ratio * 100) + ' %' : '', v !== null && p !== null && v !== p ? `${v > p ? '+' : ''}${fmt(v - p)}` : ''].filter(Boolean);
+          let xr = x + bw - 5; for (const t of sub.reverse()) { right(t, xr, y - 21, {size: 7.5, font: /^[+-]/.test(t) ? B : R, color: /^\+/.test(t) ? green : /^-/.test(t) ? red : mute}); xr -= tw(t, R, 7.5) + 8; } });
+        y -= bh + 6;
+      }
+      if (c.notes?.[name]) { need(30); txt('Remarque du cycle :', M, y - 8, {font: B, size: 8.5}); const ls = wrap(c.notes[name], R, 8.5, W - 2 * M - 90); ls.forEach((l, i) => txt(l, M + 90, y - 8 - i * 11, {size: 8.5})); y -= 10 + ls.length * 11; }
+    }
+    // responsables (annuaire)
+    const mem = members(name), resp = r => mem.filter(p => (p.resp || []).includes(r)).map(p => `${p.prenom || ''} ${(p.nom || '').toUpperCase()}`.trim()).join(', ');
+    const anc = mem.filter(p => p.fonction === 'Ancien').length, ass = mem.filter(p => p.fonction === 'Assistant').length;
+    const R0 = [['CCA', resp('CCA') || f.cca || ''], ['Secrétaire', resp('Secrétaire')], ['Resp. prédication', resp('Resp. Prédication')], ['Dans l’annuaire', `${mem.length} personnes · ${anc} anciens · ${ass} assistants`]].filter(([, v]) => v);
+    if (R0.length) { titre('Responsables');
+      for (const [l, v] of R0) { need(13); txt(l, M, y - 8, {font: B, size: 9}); txt(v, M + 120, y - 8, {size: 9, w: W - 2 * M - 120}); y -= 13; } }
+    // fiche de l'assemblée
+    const champs = FICHE.filter(x => String(f[x.k] || '').trim() && String(f[x.k]).trim() !== '-' && x.k !== 'cca' && x.k !== 'numero');
+    titre('Fiche de l’assemblée');
+    if (!champs.length) { txt('Fiche non renseignée.', M, y - 8, {color: mute}); y -= 18; }
+    for (const x of champs) { const lw = 135, ls = wrap(f[x.k], R, 8.8, W - 2 * M - lw).filter((l, i, a) => l || (i && i < a.length - 1)); need(5 + ls.length * 11);
+      const ll = wrap(x.l, B, 8.8, lw - 8); ll.forEach((l, i) => txt(l, M, y - 8 - i * 11, {font: B, size: 8.8}));
+      ls.forEach((l, i) => txt(l, M + lw, y - 8 - i * 11, {size: 8.8})); y -= 5 + Math.max(ls.length, ll.length) * 11; }
+    const pages = doc.getPages();
+    pages.forEach((pg, i) => pg.drawText(T(`Mon Bureau${App.circoPied()} · fiche ${name}${pages.length > 1 ? ` · page ${i + 1}/${pages.length}` : ''} · imprimé le ${api.dateLongue()}`), {x: M, y: 18, size: 7, font: R, color: mute}));
+    return doc.save();
+  }
   function assembleeView(el, name) {
     const S = store(), cycles = sortedCycles();
     const f = S.fiches[name] ??= {};
@@ -1114,7 +1177,7 @@ App.circo = (() => {
     const anc = mem.filter(p => p.fonction === 'Ancien').length, ass = mem.filter(p => p.fonction === 'Assistant').length;
     const keyInds = IND.filter(i => ['a', 'ass', 'procl', 'ir', 'eb', 'pp', 'pa', 'sem', 'we', 'vsem', 'vwe', 'memorial', 'terr', 'nonparc', 'bapt'].includes(i.k));
     el.innerHTML = `<div class="page-head"><div><h1>${api.esc(name)} <span style="font-size:14px;vertical-align:middle">${badges(name)}</span></h1><p><a href="#/circonscription">← Tableau de bord</a> · <a href="#/circonscription/proclamateurs/${encodeURIComponent(name)}">Étude des proclamateurs</a></p></div>
-      <div class="row"><button class="btn" id="fPdf">Fiche de préparation de visite (PDF)</button><button class="btn primary" id="fSave">Enregistrer la fiche</button></div></div>
+      <div class="row"><button class="btn" id="fAsm" title="Indicateurs du dernier cycle et fiche de l’assemblée">Fiche assemblée (PDF)</button><button class="btn" id="fPdf">Fiche de préparation de visite (PDF)</button><button class="btn primary" id="fSave">Enregistrer la fiche</button></div></div>
       ${particulCard(name)}
       ${docsCard(name)}
       ${organiCard(name)}
@@ -1138,6 +1201,8 @@ App.circo = (() => {
     api.$('#fSave', el).addEventListener('click', () => { saveForm(); api.toast('Fiche enregistrée'); });
     bindParticul(el, name, () => { saveForm(); assembleeView(el, name); });
     bindDocs(el, name, () => { saveForm(); assembleeView(el, name); });
+    api.$('#fAsm', el).addEventListener('click', async () => { saveForm();
+      try { api.download(App.pdf.fileName(`Fiche ${name}`) + '.pdf', await ficheAsmPdf(name), 'application/pdf'); } catch (e) { console.error(e); api.toast('PDF impossible : ' + e.message, 'error'); } });
     api.$('#fPdf', el).addEventListener('click', async () => {
       saveForm();
       const prof = api.data.settings.profil, prev = last ? prevCycle(last) : null;
