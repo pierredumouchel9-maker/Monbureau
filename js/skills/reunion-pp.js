@@ -13,6 +13,27 @@ App.fields.register('reunionpp', 'Réunion des pionniers', [
   {key: 'rp_discours', label: 'Discours / exposé (orateur)'}, {key: 'rp_partie', label: 'Partie d’exposé (orateur)'}, {key: 'rp_participation', label: 'Participation (interview, démonstration…)'}, {key: 'rp_annee', label: 'Année de service'}
 ], ({reunion}) => reunion ? App.reunionPP.values(reunion.R, reunion.item) : {});
 
+/* Lettres d'attribution (réunion des pionniers, EMR) : à envoyer au plus tard 3 mois avant ; rappel 8 jours avant la limite. */
+App.attrib = {
+  MOIS: 3, AVANCE: 8,
+  limite(iso) { const d = new Date(iso + 'T12:00'); d.setMonth(d.getMonth() - this.MOIS); d.setHours(0, 0, 0, 0); return d; },
+  etat(iso, envoye) { if (!iso || envoye) return null; const t = new Date(); t.setHours(0, 0, 0, 0); const lim = this.limite(iso), fin = new Date(iso + 'T23:59');
+    if (fin < t) return null; const j = Math.round((lim - t) / 864e5); return {lim, jours: j, retard: j < 0, visible: j <= this.AVANCE}; },
+  texte(e) { const d = e.lim.toLocaleDateString('fr-FR', {day: 'numeric', month: 'long', year: 'numeric'});
+    return e.retard ? `en retard de ${-e.jours} jour${-e.jours > 1 ? 's' : ''} (limite : ${d})` : e.jours === 0 ? 'à envoyer aujourd’hui (date limite)' : `à envoyer avant le ${d} (dans ${e.jours} jour${e.jours > 1 ? 's' : ''})`; },
+  // pour l'accueil : envois à faire dans les 8 jours ou en retard
+  alerts() { const out = [], M = App.api.data.modules || {};
+    for (const R of M.reunionpp?.reunions || []) { const e = this.etat(R.date, R.lettresEnvoyees); if (e?.visible) out.push({quoi: 'réunion des pionniers', ...e}); }
+    for (const E of M.emr?.ecoles || []) { const d = (E.sessions || []).map(x => x.date).filter(Boolean).sort()[0], e = this.etat(d, E.lettresEnvoyees); if (e?.visible) out.push({quoi: 'EMR', ...e}); }
+    return out; },
+  // bandeau dans le module, avec la case « Lettres envoyées »
+  bandeau(iso, obj, api) { if (!iso) return ''; const e = this.etat(iso, obj.lettresEnvoyees), lim = this.limite(iso).toLocaleDateString('fr-FR');
+    return `<div class="${e?.retard ? 'notice danger' : e?.visible ? 'notice warn' : 'small muted'}" style="margin:0 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <label class="row small" style="gap:6px"><input type="checkbox" data-attrib ${obj.lettresEnvoyees ? 'checked' : ''}> Lettres d’attribution envoyées${obj.lettresEnvoyees ? ` le ${new Date(obj.lettresEnvoyees).toLocaleDateString('fr-FR')}` : ''}</label>
+      <span>${obj.lettresEnvoyees ? '' : e ? (e.visible ? '⚠ ' : '') + 'Attributions : ' + this.texte(e) : `Attributions à envoyer au plus tard le ${lim} (3 mois avant)`}</span></div>`; },
+  bind(el, obj, api, redraw) { const c = el.querySelector('[data-attrib]'); if (c) c.onchange = () => { if (c.checked) obj.lettresEnvoyees = new Date().toISOString(); else delete obj.lettresEnvoyees; api.save(); redraw(); }; }
+};
+
 App.reunionPP = (() => {
   const api = App.api;
   const store = () => api.moduleData('reunionpp', {reunions: []});
@@ -512,6 +533,7 @@ App.registerSkill({
         <select id="rSel" style="width:auto;font-weight:600">${S.reunions.map(r => `<option value="${r.id}" ${r.id === R.id ? 'selected' : ''}>Réunion ${api.esc(r.annee || '')}${r.date ? ' — ' + api.esc(X.longDate(r.date)) : ''}</option>`).join('')}</select>
         <button class="btn" id="rNew">+ Nouvelle réunion</button><button class="btn" id="rImp">Importer le classeur Excel…</button><button class="btn" id="rCour" title="Lettre officielle avec la page « Programme pour l’année de service » : thème, éléments et durées">Remplir depuis le courrier (PDF)…</button><span style="flex:1"></span>
         <button class="btn primary" id="rProg">Programme PDF</button><button class="btn" id="rLet">Lettres aux orateurs (ZIP)</button><button class="btn" id="rInv">Invitation PDF</button></div>
+      ${App.attrib.bandeau(R.date, R, api)}
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;align-items:start">
         <div class="card stack" id="rInfo"><strong>Réunion</strong>
           <div class="form-grid">
@@ -638,6 +660,7 @@ App.registerSkill({
     el.querySelectorAll('[data-addt]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.addt, last = R.items.filter(x => x.type === 'partie').at(-1);
       R.items.push({id: api.uid(), type: t, titre: t === 'pause' ? 'Pause' : t === 'priere' ? 'Prière' : t === 'cantique' ? 'Cantique' : '', expose: t === 'partie' ? last?.expose || '' : '', duree: t === 'pause' ? 20 : t === 'priere' ? 0 : t === 'cantique' ? 5 : 15, nom: '', prenom: '', asm: ''}); save(); draw(); }));
     api.$('#rProg', el).addEventListener('click', async () => { try { api.download(App.pdf.fileName(`Programme réunion des pionniers ${R.annee || ''}`) + '.pdf', new Blob([await X.programmePdf(R)], {type: 'application/pdf'})); } catch (err) { console.error(err); api.toast('Erreur PDF : ' + err.message, 'error'); } });
+    App.attrib.bind(el, R, api, () => this.mount(el, api));
     api.$('#rLet', el).addEventListener('click', async () => {
       const L = X.avecLettre(R); if (!L.length) return api.toast('Aucun orateur à qui écrire : renseignez les orateurs du programme.', 'error');
       const nA = L.filter(pasAncien).length; if (nA && !await api.confirm('Orateurs à vérifier', `${nA} orateur(s) ne sont pas anciens dans l’annuaire (signalés ⚠ dans le programme). Produire quand même les lettres ?`, 'Produire')) return;

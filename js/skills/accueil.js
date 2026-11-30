@@ -14,7 +14,9 @@ App.registerSkill({
       <div class="page-head"><div><h1>Bonjour${p.prenom ? ' ' + api.esc(p.prenom) : ''}</h1>
       <p>${s.circo?.code || s.circo?.nom ? `Circonscription <strong>${api.esc([s.circo.code, s.circo.nom].filter(Boolean).join(' — '))}</strong> · ${api.data.congregations.length} assemblée(s) · ` : ''}Toutes vos données sont chiffrées sur cet appareil.</p></div></div>
       <div class="stack">
-        ${backupNotice}${profilNotice}${(() => { const L = App.itineraire ? App.itineraire.alerts() : []; if (!L.length) return '';
+        ${backupNotice}${profilNotice}${(() => { const L = App.attrib ? App.attrib.alerts() : []; if (!L.length) return '';
+          const r = L.some(x => x.retard), q = [...new Set(L.map(x => x.quoi))];
+          return `<div class="notice ${r ? 'danger' : 'warn'}"><strong>⚠ Lettres d’attribution à envoyer</strong> (${q.join(', ')})${r ? ' — en retard' : ''} — <a href="#/${L[0].quoi === 'EMR' ? 'emr' : 'reunion-pp'}">ouvrir</a></div>`; })()}${(() => { const L = App.itineraire ? App.itineraire.alerts() : []; if (!L.length) return '';
           // accueil : seulement le nombre de courriers à envoyer (le détail est dans l'itinéraire)
           const n = L.reduce((t, x) => t + x.items.length, 0), r = L.reduce((t, x) => t + x.items.filter(it => it.retard).length, 0);
           return `<div class="notice ${r ? 'danger' : 'warn'}"><strong>⚠ ${n} courrier${n > 1 ? 's' : ''} à envoyer</strong>${r ? ` <span>dont ${r} en retard</span>` : ''} — <a href="#/itineraire">voir le détail dans l’itinéraire</a></div>`; })()}

@@ -261,6 +261,7 @@ App.registerSkill({
         <select id="eSel" style="width:auto;font-weight:600">${D.ecoles.map(e => `<option value="${e.id}" ${e.id === E.id ? 'selected' : ''}>${api.esc(libE(e))}</option>`).join('')}</select>
         <button class="btn" id="eNew">+ Nouvelle école</button><button class="btn" id="eImp">Importer un programme (Word)…</button>
         <span style="flex:1"></span><button class="btn primary" id="eLet">Lettres aux formateurs (ZIP)</button></div>
+      ${App.attrib.bandeau(SS.map(x => x.date).filter(Boolean).sort()[0], E, api)}
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;align-items:start;margin-bottom:14px">
         <div class="card stack"><strong>${api.esc(libE(E))}</strong>
           ${twin ? `<div class="notice small" style="margin:0">Une autre école ${api.esc(E.annee || '')} existe (${api.esc(libE(twin))}). Les parties communes sont déjà reliées entre les deux ; regroupez-les pour tout gérer sur une seule page (formateurs, lettres et répétitions communes). <button class="btn" id="eMerge" style="margin-left:6px">Regrouper les deux écoles</button></div>` : ''}
@@ -294,6 +295,7 @@ App.registerSkill({
           <div class="small muted">${F.filter(f => E.retours[f.key]).length}/${F.length} formateurs ont accepté.</div>` : '<p class="small muted" style="margin:0">Les formateurs apparaissent ici dès qu’ils sont attribués dans les programmes (sauf vous et le formateur A).</p>'}</div>`;
 
     // ---- École et sessions ----
+    App.attrib.bind(el, E, api, draw);
     api.$('#eSel', el).onchange = e => { st.id = e.target.value; draw(); };
     api.$('#eNew', el).onclick = () => { newE(E); draw(); };
     api.$('#eImp', el).onclick = () => importProg(E);
