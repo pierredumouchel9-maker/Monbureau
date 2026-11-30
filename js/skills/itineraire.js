@@ -513,8 +513,11 @@ App.registerSkill({
       const ink = hex('#1f2328'), mute = hex('#7a7f87'), grid = hex('#9aa3ad'), red = hex('#c00000'), we = hex('#dce4f2'), headBg = hex('#d9e1f2');
       // jour → semaine de l'itinéraire (mardi → dimanche)
       const byDay = {};
-      const dayEv = {};   // Mémorial, AC, AR : sur leur(s) jour(s), en rouge gras, sans bloc
+      const dayEv = {}, dayRed = {};   // Mémorial, AC, AR : sur leur(s) jour(s), en rouge gras, sans bloc
       for (const A of store().annees) A.semaines.forEach((r, i) => { if (!r.libelle && r.type === 'autre') return; const w = weekOf(A, i);
+        // Mémorial et EMR : la semaine est une semaine pionniers (bloc « Semaine PP ») ; le ou les jours restent en rouge gras
+        if (r.type === 'memorial' || isEMR(r)) { for (const d of joursPrecis(r, w)) dayRed[iso(d)] = true;
+          for (let k = 0; k <= 5; k++) byDay[iso(add(w.s, k))] = {r, key: A.id + ':' + i, pp: true}; return; }
         if (precis(r)) { for (const d of joursPrecis(r, w)) dayEv[iso(d)] = r; return; }
         // école des pionniers : du lundi au samedi ; les autres semaines : du mardi au dimanche
         const [k0, k1] = isESP(r) ? [-1, 4] : [0, 5];
@@ -535,7 +538,7 @@ App.registerSkill({
           const dt = new Date(Y, m, d), k = iso(dt), y0 = top - headH - d * rowH, wd = dt.getDay(), ev = dayEv[k], fer = F[k], blk = byDay[k];
           if (wd === 0 || wd === 6) { page.drawRectangle({x: x0, y: y0, width: dayW, height: rowH, color: we}); if (!blk) page.drawRectangle({x: x0 + dayW, y: y0, width: evW, height: rowH, color: we}); }
           const fz = Math.min(6.6, rowH * .5);
-          page.drawText(T(`${JOURS[wd]} ${String(d).padStart(2, '0')}`), {x: x0 + 2.5, y: y0 + (rowH - fz) / 2 + 1, size: fz, font: fer || ev ? B : R, color: fer || ev ? red : ink});
+          page.drawText(T(`${JOURS[wd]} ${String(d).padStart(2, '0')}`), {x: x0 + 2.5, y: y0 + (rowH - fz) / 2 + 1, size: fz, font: fer || ev || dayRed[k] ? B : R, color: fer || ev || dayRed[k] ? red : ink});
           if (ev && !blk) { let t = label(ev); if (B.widthOfTextAtSize(T(t), 4.4) > evW - 3) t = t.replace(/assembl[ée]e\s+r[ée]gionale/i, 'AR').replace(/assembl[ée]e\s+de\s+circonscription/i, 'AC'); let z = 6; while (z > 3.8 && B.widthOfTextAtSize(T(t), z) > evW - 3) z -= .2; page.drawText(fit(t, B, z, evW - 3), {x: x0 + dayW + 2, y: y0 + (rowH - z) / 2 + 1, size: z, font: B, color: red}); }
           else if (!blk) {
             if (fer) page.drawText(fit(fer, R, 4.6, evW - (wd === 1 ? 11 : 3)), {x: x0 + dayW + 2, y: y0 + (rowH - 4.6) / 2 + 1, size: 4.6, font: R, color: mute});
@@ -548,15 +551,21 @@ App.registerSkill({
         while (d <= nd) {
           const b = byDay[iso(new Date(Y, m, d))]; if (!b) { d++; continue; }
           let e = d; while (e < nd && byDay[iso(new Date(Y, m, e + 1))]?.key === b.key) e++;
-          const [bg, fg] = isPrep(b.r) ? ['#bdd7ee', '#1f3f66'] : CAL[b.r.type] || CAL.autre, yTop = top - headH - (d - 1) * rowH, h = (e - d + 1) * rowH;
+          const [bg, fg] = b.pp ? CAL.pp : isPrep(b.r) ? ['#bdd7ee', '#1f3f66'] : CAL[b.r.type] || CAL.autre, yTop = top - headH - (d - 1) * rowH, h = (e - d + 1) * rowH;
           page.drawRectangle({x: x0 + dayW, y: yTop - h, width: evW, height: h, color: hex(bg), borderColor: grid, borderWidth: .5});
-          const txt = label(b.r), extra = b.r.type === 'src' ? [b.r.note, b.r.tache].map(v => String(v || '').trim()).filter(Boolean).join(' · ') : ''; let z = 6.2;
+          const txt = b.pp ? 'Semaine PP' : label(b.r), extra = b.r.type === 'src' ? [b.r.note, b.r.tache].map(v => String(v || '').trim()).filter(Boolean).join(' · ') : ''; let z = 6.2;
           while (z > 3.6 && T(txt).split(/\s+/).some(w2 => B.widthOfTextAtSize(w2, z) > evW - 3)) z -= .2;   // le mot le plus long tient sur la largeur
           let lines = wrap(txt, B, z, evW - 3);
           while (lines.length * z * 1.15 > h - 2 && z > 3.6) { z -= .2; lines = wrap(txt, B, z, evW - 3); }
           lines = lines.slice(0, Math.max(1, Math.floor((h - 2) / (z * 1.15))));
           // visite SRC : raison et nom du SRC (remarque, tâche) en petit sous le nom
           let xl = []; const z2 = Math.min(4.8, z * .85);
+          if (b.pp) { const ev2 = label(b.r).replace(/assembl[ée]e/i, 'Ass.'); const zr = Math.min(z, 5.6); const lr = wrap(ev2, B, zr, evW - 3);
+            const room = Math.floor((h - 2 - lines.length * z * 1.15) / (zr * 1.15)); const ok = lr.slice(0, Math.max(0, room));
+            const tot = lines.length * z * 1.15 + ok.length * zr * 1.15, y1 = yTop - h / 2 + tot / 2 - z;
+            lines.forEach((l, j) => page.drawText(l, {x: x0 + dayW + (evW - B.widthOfTextAtSize(l, z)) / 2, y: y1 - j * z * 1.15 + 1, size: z, font: B, color: hex(fg)}));
+            ok.forEach((l, j) => page.drawText(l, {x: x0 + dayW + (evW - B.widthOfTextAtSize(l, zr)) / 2, y: y1 - lines.length * z * 1.15 - j * zr * 1.15 + 1, size: zr, font: B, color: red}));
+            d = e + 1; continue; }
           if (extra) { xl = wrap(extra, R, z2, evW - 3); const room = Math.floor((h - 2 - lines.length * z * 1.15) / (z2 * 1.15)); xl = xl.slice(0, Math.max(0, room)); }
           const totH = lines.length * z * 1.15 + xl.length * z2 * 1.15, yc = yTop - h / 2 + totH / 2 - z;
           lines.forEach((l, j) => page.drawText(l, {x: x0 + dayW + (evW - B.widthOfTextAtSize(l, z)) / 2, y: yc - j * z * 1.15 + 1, size: z, font: B, color: hex(fg)}));
@@ -568,7 +577,7 @@ App.registerSkill({
       }
       // légende
       let lx = M; const ly = M - 2;
-      for (const [k, l] of [['visite', 'Visite'], ['src', 'Visite SRC'], ['vacances', 'Vacances / repos'], ['pp', 'Semaine PP'], ['formation', 'École des pionniers (lun.–sam.)'], ['prep', 'Préparation'], ['ac', 'AC, AR, Mémorial, EMR (jours en rouge)'], ['autre', 'Autre']]) {
+      for (const [k, l] of [['visite', 'Visite'], ['src', 'Visite SRC'], ['vacances', 'Vacances / repos'], ['pp', 'Semaine PP (dont Mémorial et EMR, jours en rouge)'], ['formation', 'École des pionniers (lun.–sam.)'], ['prep', 'Préparation'], ['ac', 'AC, AR (jours en rouge)'], ['autre', 'Autre']]) {
         const [bg, fg] = k === 'prep' ? ['#bdd7ee', '#1f3f66'] : CAL[k]; page.drawRectangle({x: lx, y: ly, width: 10, height: 7, color: hex(bg), borderColor: grid, borderWidth: .4});
         page.drawText(T(l), {x: lx + 13, y: ly + 1, size: 6.2, font: R, color: k === 'ac' ? red : ink}); lx += 18 + R.widthOfTextAtSize(T(l), 6.2) + 10; }
       page.drawRectangle({x: lx, y: ly, width: 10, height: 7, color: we}); page.drawText(T('Week-end'), {x: lx + 13, y: ly + 1, size: 6.2, font: R, color: ink}); lx += 60;
