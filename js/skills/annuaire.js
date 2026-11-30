@@ -661,6 +661,7 @@ App.annuaire = (() => {
 
   /* ---------- Page ---------- */
   function mount(el) {
+    try { const n = App.circoSyncFonctions?.(); if (n) api.toast(`${n} fonction(s) mise(s) à jour d’après l’étude des assemblées`); } catch (e) { console.warn(e); }
     // Filtres cumulables : plusieurs assemblées ; plusieurs critères (dans un même groupe = « ou », entre groupes = « et »)
     let tab = 'personnes', q = '';
     const fAsm = new Set(), fSel = new Set();

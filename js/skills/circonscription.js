@@ -358,7 +358,7 @@ App.circo = (() => {
 
   function dashboard(el, state) {
     const S = store(), cycles = sortedCycles();
-    syncNvpro(cycles);
+    syncNvpro(cycles); syncFonctions();
     if (!cycles.length) {
       el.innerHTML = `<div class="page-head"><div><h1>📊 Circonscription</h1><p>Analyse par cycle, fiches d'assemblée et préparation des visites.</p></div></div>
         <div class="card stack" style="max-width:640px"><strong>Commencer</strong>
@@ -1296,6 +1296,19 @@ App.circo = (() => {
     return '';
   }
   // Fonction au moment du cycle : instantané enregistré (fct), sinon la fonction actuelle pour le dernier cycle
+  /* Annuaire : la fonction de chaque personne suit le cycle le plus récent où elle a été notée lors de l'étude
+     (Ancien, Assistant, aucune ; « Radié » ou « Démission » = plus de fonction). */
+  function syncFonctions() {
+    const cs = sortedCycles().reverse(), sv = store().suivi || {}; let n2 = 0;
+    for (const p of api.data.persons) {
+      const c = cs.find(x => sv[x.id]?.[p.id]?.fct !== undefined); if (!c) continue;
+      const f = sv[c.id][p.id].fct, v = ['Ancien', 'Assistant'].includes(f) ? f : ['', 'Radié', 'Démission'].includes(f) ? '' : null;
+      if (v !== null && (p.fonction || '') !== v) { p.fonction = v; n2++; }
+    }
+    if (n2) api.save();
+    return n2;
+  }
+  App.circoSyncFonctions = syncFonctions;
   function fonctionAt(c, p) {
     const e = store().suivi?.[c.id]?.[p.id];
     if (e && e.fct !== undefined) return e.fct;
@@ -1711,7 +1724,7 @@ App.circo = (() => {
       const p = api.data.persons.find(x => x.id === tr.dataset.id);
       if (t.dataset.f === 'fonction') {
         const e = suivi(c)[p.id] ??= {...entry(c, p)}; delete e.$new; e.fct = t.value;
-        if (sortedCycles().at(-1)?.id === c.id) p.fonction = t.value;   // l'annuaire suit le dernier cycle
+        syncFonctions();   // l'annuaire suit le cycle le plus récent où la fonction est notée
         api.save();
       }
       else if (t.dataset.f === 's21') { setEntry(c, p, 's21', t.checked ? true : ''); redraw(); return; }
