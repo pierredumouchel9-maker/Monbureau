@@ -345,7 +345,7 @@ App.circo = (() => {
         let yy = by - 10;
         for (const a of acs) { const l = a.baptises || [], ff = l.filter(x => x.sexe === 'Frère').length, ss = l.filter(x => x.sexe === 'Sœur').length;
           txt(`${a.type} du ${new Date(a.date + 'T12:00').toLocaleDateString('fr-FR', {day: 'numeric', month: 'long', year: 'numeric'})}${a.lieu ? ' (' + a.lieu + ')' : ''} : ${l.length} baptême${l.length > 1 ? 's' : ''} — ${ff} F, ${ss} S`, M, yy, {font: B, size: 7, w: colA - 8});
-          txt(l.map(x => `${(x.nom || '').toUpperCase()} ${x.prenom || ''}${x.asm ? ' (' + x.asm + ')' : ''}`.trim()).join(', ') || '—', M + 8, yy - 9, {size: 6.5, color: mute, w: colA - 16}); yy -= 18; }
+          txt(l.map(x => { const ag = ageOf(x, a); return `${(x.nom || '').toUpperCase()} ${x.prenom || ''} (${[x.asm, ansTxt(ag)].filter(Boolean).join(', ')})`.replace(' ()', '').trim(); }).join(', ') || '—', M + 8, yy - 9, {size: 6.5, color: mute, w: colA - 16}); yy -= 18; }
       }
       if (notes.length) { const x0 = M + colA + (colA ? 10 : 0), w = W - M - x0;
         txt(`Remarques du cycle ${c.code}`, x0, by, {font: B, size: 8, color: blue}); let yy = by - 10;
@@ -1737,6 +1737,10 @@ App.circo = (() => {
   const anLib = y => `${y}-${y + 1}`;
   const jourLong = iso => { const d = new Date(iso + 'T12:00'); return d.toLocaleDateString('fr-FR', {weekday: 'long'}) + ' ' + api.dateLongue(d); };
   const jourCourt = iso => new Date(iso + 'T12:00').toLocaleDateString('fr-FR', {day: 'numeric', month: 'short', year: 'numeric'});
+  // âge au jour du baptême : saisi, sinon calculé avec la date de naissance de l'annuaire
+  const ageAt = (naiss, iso) => { if (!naiss || !iso) return null; const [y, m, d] = naiss.split('-').map(Number), [Y, M, D2] = iso.split('-').map(Number); if (!y) return null; return Y - y - ((M < m || (M === m && D2 < (d || 1))) ? 1 : 0); };
+  const ageOf = (x, a) => { if (x.age !== undefined && x.age !== '' && x.age !== null) return +x.age; const p = x.pid && api.data.persons.find(q => q.id === x.pid); return p ? ageAt(p.naissance, a.date) : null; };
+  const ansTxt = n => n === null || isNaN(n) ? '' : `${n} an${n > 1 ? 's' : ''}`;
   function baptemesView(el, state) {
     const S = store(), B = S.baptemes ??= [], asms = S.assemblees.filter(a => !isGroup(a));
     const ans = [...new Set(B.map(a => anneeServ(a.date)))].sort((a, b) => b - a), cur = anneeServ(new Date().toISOString().slice(0, 10));
@@ -1751,14 +1755,17 @@ App.circo = (() => {
     // personnes de l'annuaire pour la saisie rapide (PNB d'abord)
     const pers = api.data.persons.filter(p => p.nom).sort((a, b) => (b.statut === 'PNB') - (a.statut === 'PNB') || (a.nom || '').localeCompare(b.nom || '', 'fr'));
     const lab = p => `${(p.nom || '').toUpperCase()} ${p.prenom || ''} — ${p.assemblee || ''}`.trim();
+    for (const a of L) for (const x of a.baptises || []) Object.defineProperty(x, '$ac', {value: a, enumerable: false, configurable: true});
     const PA = {}; for (const x of all) (PA[x.asm || '—'] ??= []).push(x);
+    const ages = all.map(x => ageOf(x, x.$ac)).filter(v => v !== null && !isNaN(v)), ageTxtShort = v => `${v} ans`;
+    const ageSub = ages.length ? `âge moyen ${Math.round(ages.reduce((t, v) => t + v, 0) / ages.length)} ans · de ${Math.min(...ages)} à ${Math.max(...ages)} ans` : '';
     el.innerHTML = `${header('baptemes')}
       <div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center">
         <select id="bAn" style="width:auto;font-weight:600">${ans.map(y => `<option value="${y}" ${y === an ? 'selected' : ''}>Année de service ${anLib(y)}</option>`).join('')}</select>
         <button class="btn primary" id="bNew">+ Assemblée de circonscription</button>
         <span class="small muted">AC-RC : avec le responsable de circonscription · AC-RF : avec le représentant de la filiale · l’ordre peut changer d’une année à l’autre</span></div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px">
-        ${box(`Baptêmes ${anLib(an)}`, T.t, fs(T))}
+        ${box(`Baptêmes ${anLib(an)}`, T.t, fs(T) + (ageSub ? '<br>' + ageSub : ''))}
         ${L.map(a => box(`${a.type} · ${jourCourt(a.date)}`, cnt(a.baptises || []).t, fs(cnt(a.baptises || [])))).join('')}
         ${(() => { const p = B.filter(a => anneeServ(a.date) === an - 1).flatMap(a => a.baptises || []); return p.length ? box(`Rappel ${anLib(an - 1)}`, p.length, fs(cnt(p))) : ''; })()}</div>
       ${L.length ? '' : `<div class="notice" style="margin-bottom:14px">Aucune assemblée de circonscription enregistrée pour ${anLib(an)}. Cliquez sur « + Assemblée de circonscription ».</div>`}
@@ -1770,20 +1777,21 @@ App.circo = (() => {
             <div class="small muted">${AC_TYPES[a.type] || ''}</div></div>
           <div class="row" style="gap:6px;align-items:center"><span class="pill">${c.t} baptême${c.t > 1 ? 's' : ''} · ${fs(c)}</span>
             <button class="btn" data-edit>Modifier</button><button class="btn ghost" data-del title="Supprimer cette assemblée">🗑</button></div></div>
-        <div class="table-wrap"><table class="list"><thead><tr><th>#</th><th>Nom</th><th>Prénom</th><th>Frère / sœur</th><th>Assemblée</th><th></th></tr></thead><tbody>
+        <div class="table-wrap"><table class="list"><thead><tr><th>#</th><th>Nom</th><th>Prénom</th><th>Frère / sœur</th><th>Âge</th><th>Assemblée</th><th></th></tr></thead><tbody>
           ${(a.baptises || []).map((x, i) => `<tr data-i="${i}"><td class="muted small">${i + 1}</td>
             <td><input data-k="nom" value="${api.esc(x.nom || '')}" style="max-width:170px;padding:4px 6px"></td>
             <td><input data-k="prenom" value="${api.esc(x.prenom || '')}" style="max-width:150px;padding:4px 6px"></td>
             <td><select data-k="sexe" style="width:auto;padding:4px 6px"><option value="">—</option>${['Frère', 'Sœur'].map(v => `<option ${x.sexe === v ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+            <td><input type="number" min="5" max="110" data-k="age" value="${ageOf(x, a) ?? ''}" placeholder="—" title="${x.age === undefined && ageOf(x, a) !== null ? 'Calculé avec la date de naissance de l’annuaire' : 'Âge au jour du baptême'}" style="width:62px;padding:4px 6px"></td>
             <td><select data-k="asm" style="width:auto;padding:4px 6px"><option value="">—</option>${[...new Set([...asms, x.asm].filter(Boolean))].map(v => `<option ${x.asm === v ? 'selected' : ''}>${api.esc(v)}</option>`).join('')}</select></td>
-            <td><button class="btn ghost" data-rm title="Retirer">✕</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted small">Aucun baptisé saisi.</td></tr>'}
+            <td><button class="btn ghost" data-rm title="Retirer">✕</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted small">Aucun baptisé saisi.</td></tr>'}
         </tbody></table></div>
         <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><input list="bPers" data-add placeholder="Ajouter : tapez un nom (annuaire) ou « NOM Prénom »" style="max-width:380px">
           <button class="btn" data-addb>+ Ajouter</button></div></div>`; }).join('')}
       ${all.length ? `<div class="card"><strong>Par assemblée — ${anLib(an)}</strong>
         <div class="table-wrap" style="margin-top:8px"><table class="list"><thead><tr><th>Assemblée</th><th style="text-align:right">Baptêmes</th><th style="text-align:right">Frères</th><th style="text-align:right">Sœurs</th><th>Noms</th></tr></thead><tbody>
         ${Object.keys(PA).sort((a, b) => a.localeCompare(b, 'fr')).map(k => { const c = cnt(PA[k]); return `<tr><td><strong>${api.esc(k)}</strong></td><td style="text-align:right">${c.t}</td><td style="text-align:right">${c.f}</td><td style="text-align:right">${c.s}</td>
-          <td class="small">${PA[k].map(x => api.esc(`${(x.nom || '').toUpperCase()} ${x.prenom || ''}`.trim())).join(', ')}</td></tr>`; }).join('')}</tbody>
+          <td class="small">${PA[k].map(x => api.esc(`${(x.nom || '').toUpperCase()} ${x.prenom || ''}`.trim() + (ageOf(x, x.$ac) !== null ? ` (${ageTxtShort(ageOf(x, x.$ac))})` : ''))).join(', ')}</td></tr>`; }).join('')}</tbody>
         <tfoot><tr style="font-weight:700"><td>Total</td><td style="text-align:right">${T.t}</td><td style="text-align:right">${T.f}</td><td style="text-align:right">${T.s}</td><td></td></tr></tfoot></table></div></div>` : ''}`;
     bindHeader(el);
     const redraw = () => baptemesView(el, state);
@@ -1809,7 +1817,7 @@ App.circo = (() => {
         if (!await api.confirm('Supprimer', `Supprimer l’${a.type} du ${jourCourt(a.date)} et ses ${a.baptises.length} baptisé(s) ?`, 'Supprimer', true)) return;
         B.splice(B.indexOf(a), 1); api.save(); redraw(); };
       card.querySelectorAll('tbody [data-k]').forEach(x => x.addEventListener('change', () => {
-        const b = a.baptises[+x.closest('tr').dataset.i]; b[x.dataset.k] = x.dataset.k === 'nom' ? x.value.trim().toUpperCase() : x.value.trim(); api.save(); redraw(); }));
+        const b = a.baptises[+x.closest('tr').dataset.i]; b[x.dataset.k] = x.dataset.k === 'nom' ? x.value.trim().toUpperCase() : x.dataset.k === 'age' ? (x.value === '' ? '' : Math.round(+x.value)) : x.value.trim(); api.save(); redraw(); }));
       card.querySelectorAll('[data-rm]').forEach(x => x.addEventListener('click', () => { a.baptises.splice(+x.closest('tr').dataset.i, 1); api.save(); redraw(); }));
       const inp = api.$('[data-add]', card);
       const add = () => {
