@@ -32,7 +32,13 @@ App.registerSkill({
     const store = () => api.moduleData('itineraire', {annees: []});
     const circ = () => api.moduleData('circonscription', {cycles: [], assemblees: [], fiches: {}});
     const ckey = s => api.norm(s).replace(/\bst\b/g, 'saint').replace(/\bste\b/g, 'sainte').replace(/[^a-z0-9]/g, '');
-    const asmNames = () => { const m = new Map(); for (const a of [...(circ().assemblees || []), ...api.data.persons.map(p => p.assemblee).filter(Boolean)]) if (!/^groupe\b/i.test(a) && !m.has(ckey(a))) m.set(ckey(a), a); return [...m.values()].sort((a, b) => a.localeCompare(b, 'fr')); };
+    // une seule écriture par assemblée : celle de la liste de la circonscription (« ST LO », « Saint-Lô » et « SAINT LO » = la même) ;
+    // les assemblées de l'annuaire ne servent que si la circonscription n'a pas encore de liste
+    const canon = a => { if (!a) return a; const k = ckey(a), L = (circ().assemblees || []).filter(x => !/^groupe\b/i.test(x));
+      return L.find(x => ckey(x) === k) || L.find(x => { const k2 = ckey(x); return Math.min(k.length, k2.length) >= 5 && (k2.startsWith(k) || k.startsWith(k2)); }) || a; };
+    const asmNames = () => { const L = (circ().assemblees || []).filter(x => !/^groupe\b/i.test(x)), m = new Map();
+      for (const a of L.length ? L : api.data.persons.map(p => p.assemblee).filter(Boolean)) if (!/^groupe\b/i.test(a) && !m.has(ckey(a))) m.set(ckey(a), a);
+      return [...m.values()].sort((a, b) => a.localeCompare(b, 'fr')); };
     const TYPES = {
       visite: {l: 'Visite', bg: '#ffffff'}, src: {l: 'Visite SRC', bg: '#d9d9d9'}, vacances: {l: 'Vacances', bg: '#c8f7c5'}, repos: {l: 'Repos', bg: '#c8f7c5'},
       ac: {l: 'Assemblée de circ.', bg: '#fff3a3'}, ar: {l: 'Assemblée régionale', bg: '#fff3a3'}, memorial: {l: 'Mémorial', bg: '#fff3a3'},
@@ -149,7 +155,7 @@ App.registerSkill({
     }
     function controle(A) {
       const names = asmNames(), vis = {};
-      A.semaines.forEach((r, i) => { if (isV(r.type) && r.asm) (vis[r.asm] ??= []).push({i, w: weekOf(A, i)}); });
+      A.semaines.forEach((r, i) => { if (isV(r.type) && r.asm) (vis[canon(r.asm)] ??= []).push({i, w: weekOf(A, i)}); });
       const rows = names.map(a => { const v = vis[a] || [], va = v.filter(x => halfOf(x.w.s) === 'A'), vb = v.filter(x => halfOf(x.w.s) === 'B');
         const gap = v.length >= 2 ? Math.round((v[1].w.s - v[0].w.s) / 604800000) : null;
         const ok = va.length === 1 && vb.length === 1;
