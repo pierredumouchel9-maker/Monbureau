@@ -799,5 +799,5 @@ App.files = (() => {
     return new Blob([...parts, ...central, new Uint8Array(end.buffer)], {type: 'application/zip'});
   }
 
-  return {readTable, readXlsx, readCsv, readPdf, readLayout, readS21, docxToHtml, zip, unzip, telsIn, datesIn, _tests: {readBlocs, nameIn, telsIn, splitAdresse, pdfItems}};
+  return {openPdf, readTable, readXlsx, readCsv, readPdf, readLayout, readS21, docxToHtml, zip, unzip, telsIn, datesIn, _tests: {readBlocs, nameIn, telsIn, splitAdresse, pdfItems}};
 })();

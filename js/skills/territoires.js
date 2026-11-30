@@ -33,10 +33,53 @@ App.registerSkill({
           return `<tr data-open="${api.esc(a)}" style="cursor:pointer"><td><strong>${api.esc(a)}</strong></td>${r ? `<td>${fr(r.date)}</td><td style="text-align:right">${r.total}</td>${CATS.map(c => `<td style="text-align:right">${r.counts[c.k] ?? '<span class="muted">—</span>'}</td>`).join('')}<td style="text-align:right"><strong>${pc(r.counts.p12, r.total)}</strong></td><td>${bar(r)}</td>`
             : `<td colspan="${CATS.length + 4}" class="muted small">Pas encore analysé</td>`}</tr>`; }).join('') || `<tr><td colspan="${CATS.length + 5}" class="muted">Aucune assemblée : importez d’abord les listes dans l’annuaire ou la circonscription.</td></tr>`}
         </tbody></table></div>
-        <p class="small muted" style="margin:8px 0 0">Catégories : ${CATS.map(c => `${c.e} ${c.l}`).join(' · ')} (sans date : ⚫).</p></div>`;
+        <p class="small muted" style="margin:8px 0 0">Catégories : ${CATS.map(c => `${c.e} ${c.l}`).join(' · ')} (sans date : ⚫).</p></div>
+        <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Documents de la circonscription</strong>
+          <button class="btn" id="tDocAdd">+ Ajouter un document (PDF, image)…</button></div>
+          ${cdocs().length ? `<div class="table-wrap" style="margin-top:8px"><table class="list"><tbody>${cdocs().map(d => `<tr data-cd="${d.id}"><td style="width:28px;font-size:1.2rem">${/image/.test(d.type) ? '🖼️' : '🗺️'}</td>
+            <td><input type="text" data-ct value="${api.esc(d.titre || d.name)}" style="font-weight:600;min-width:240px"><div class="small muted">${api.esc(d.name)} · ajouté le ${fr(String(d.date).slice(0, 10))}</div></td>
+            <td style="white-space:nowrap;text-align:right"><button class="btn primary" data-cv>Afficher</button> <button class="btn ghost" data-cdl title="Télécharger">⬇</button> <button class="btn ghost" data-cx title="Retirer">🗑</button></td></tr>`).join('')}</tbody></table></div>`
+            : '<p class="small muted" style="margin:6px 0 0">Carte des territoires, analyse de la circonscription… Ajoutez-les ici pour les afficher à tout moment, même hors connexion. Ils sont chiffrés dans l’application et restent avec cette circonscription.</p>'}</div>`;
+      api.$('#tDocAdd', el).addEventListener('click', async () => {
+        const file = await api.pickFile('.pdf,application/pdf,image/*'); if (!file) return;
+        await api.docs.add(file, {module: 'territoires', kind: 'circo-doc', titre: file.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ')});
+        api.save(); home(); api.toast('Document ajouté : vous pouvez supprimer le fichier de votre ordinateur si vous le souhaitez.'); });
+      for (const tr of api.$$('[data-cd]', el)) { const d = cdocs().find(x => x.id === tr.dataset.cd);
+        api.$('[data-ct]', tr).onchange = e => { api.data.docs[d.id].titre = e.target.value.trim() || d.name; api.save(); };
+        api.$('[data-cv]', tr).onclick = () => voir(d);
+        api.$('[data-cdl]', tr).onclick = async () => { const b = await api.docs.blob(d.id); if (b) api.download(d.name, b); else api.toast('Document pas encore reçu sur cet appareil.', 'error'); };
+        api.$('[data-cx]', tr).onclick = async () => { if (!await api.confirm('Retirer', `Retirer « ${d.titre || d.name} » ?`, 'Retirer', true)) return; await api.docs.remove(d.id); home(); }; }
       api.$('#tImp', el).addEventListener('click', () => { const a = api.$('#tAsm', el).value; if (!a) return api.toast('Choisissez d’abord l’assemblée', 'error'); importS13(a); });
       api.$('#tMan', el).addEventListener('click', () => { const a = api.$('#tAsm', el).value; if (!a) return api.toast('Choisissez d’abord l’assemblée', 'error'); saisie(a); });
       for (const tr of api.$$('[data-open]', el)) tr.addEventListener('click', () => { const a = tr.dataset.open; if (!(A[a] || []).length) return importS13(a); state = {asm: a, filter: null, q: ''}; view(); });
+    }
+
+    const cdocs = () => api.docs.list({module: 'territoires', kind: 'circo-doc'});
+    // Visionneuse : pages du PDF dessinées dans l'application (zoom), ou image
+    async function voir(d) {
+      const b = await api.docs.blob(d.id); if (!b) return api.toast('Document pas encore reçu sur cet appareil : synchronisez puis réessayez.', 'error');
+      let zoom = 1, url = URL.createObjectURL(b);
+      await api.modal({title: d.titre || d.name, wide: true, body: `<div class="stack" style="gap:8px">
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" data-z="-">－</button><span id="vZ" class="small" style="min-width:48px;text-align:center">100 %</span><button class="btn" data-z="+">＋</button><button class="btn" data-z="w">Ajuster</button>
+          <span style="flex:1"></span><button class="btn" id="vTab">Ouvrir dans un onglet</button></div>
+        <div id="vBox" style="max-height:72vh;overflow:auto;background:#e9ecef;border-radius:8px;padding:8px;text-align:center"><p class="small muted">Chargement…</p></div></div>`,
+        actions: [{label: 'Fermer', value: null}],
+        onMount: async box => {
+          const vb = api.$('#vBox', box), pages = [];
+          api.$('#vTab', box).onclick = () => window.open(url, '_blank');
+          const apply = () => { api.$('#vZ', box).textContent = Math.round(zoom * 100) + ' %'; for (const c of vb.querySelectorAll('canvas,img')) c.style.width = (zoom * (vb.clientWidth - 24)) + 'px'; };
+          box.querySelectorAll('[data-z]').forEach(x => x.onclick = () => { zoom = x.dataset.z === 'w' ? 1 : Math.min(4, Math.max(.5, zoom * (x.dataset.z === '+' ? 1.25 : .8))); apply(); });
+          if (/image/.test(d.type)) { vb.innerHTML = `<img src="${url}" style="background:#fff">`; apply(); return; }
+          try {
+            const pdf = await App.files.openPdf(b); vb.innerHTML = '';
+            for (let i = 1; i <= pdf.numPages; i++) {
+              const pg = await pdf.getPage(i), vp1 = pg.getViewport({scale: 1}), sc = Math.min(3, 2400 / vp1.width), vp = pg.getViewport({scale: sc});
+              const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.style.cssText = 'display:block;margin:0 auto 10px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2)';
+              vb.appendChild(cv); await pg.render({canvasContext: cv.getContext('2d'), viewport: vp}).promise; pages.push(cv); apply();
+            }
+          } catch (e) { console.error(e); vb.innerHTML = '<p class="small">Affichage impossible ici : utilisez « Ouvrir dans un onglet ».</p>'; }
+        }});
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
 
     async function importS13(asm) {
