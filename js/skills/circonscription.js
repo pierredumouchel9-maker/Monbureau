@@ -1302,6 +1302,7 @@ App.circo = (() => {
     const cs = sortedCycles().reverse(), sv = store().suivi || {}; let n2 = 0;
     for (const p of api.data.persons) {
       const c = cs.find(x => sv[x.id]?.[p.id]?.fct !== undefined); if (!c) continue;
+      if (p.fctAt && !(sv[c.id][p.id].fctAt > p.fctAt)) continue;   // changée dans l'annuaire après l'étude : l'annuaire garde sa valeur
       const f = sv[c.id][p.id].fct, v = ['Ancien', 'Assistant'].includes(f) ? f : ['', 'Radié', 'Démission'].includes(f) ? '' : null;
       if (v !== null && (p.fonction || '') !== v) { p.fonction = v; n2++; }
     }
@@ -1723,7 +1724,7 @@ App.circo = (() => {
       const t = e.target, tr = t.closest('tr[data-id]'); if (!tr || !t.dataset.f) return;
       const p = api.data.persons.find(x => x.id === tr.dataset.id);
       if (t.dataset.f === 'fonction') {
-        const e = suivi(c)[p.id] ??= {...entry(c, p)}; delete e.$new; e.fct = t.value;
+        const e = suivi(c)[p.id] ??= {...entry(c, p)}; delete e.$new; e.fct = t.value; e.fctAt = Date.now();
         syncFonctions();   // l'annuaire suit le cycle le plus récent où la fonction est notée
         api.save();
       }
@@ -2065,7 +2066,14 @@ App.circo = (() => {
     for (const p of removed) c.mouvements.push({type: 'retrait', date, fichier, nom: (p.nom || '').toUpperCase(), prenom: p.prenom || '', asm: p.assemblee || ''});
     return c.code;
   }
-  return {mount, IND, importFlow, parseCell, noteListChanges};
+  // Fonctions changées dans l'annuaire : notées aussi dans le cycle le plus récent de l'étude des assemblées
+  function setFonctions(list) {
+    const c = sortedCycles().at(-1); if (!c) return null;
+    for (const {p, v} of list) { const e = suivi(c)[p.id] ??= {...entry(c, p)}; delete e.$new; e.fct = v || ''; e.fctAt = Date.now(); }
+    api.save(); return c.code;
+  }
+  const dernierCycle = () => sortedCycles().at(-1)?.code || null;
+  return {mount, IND, importFlow, parseCell, noteListChanges, setFonctions, dernierCycle};
 })();
 
 App.registerSkill({

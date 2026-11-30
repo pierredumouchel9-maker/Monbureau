@@ -241,7 +241,10 @@ App.annuaire = (() => {
     }});
     actions.push({label: 'Annuler', value: null}, {label: 'Enregistrer', kind: 'primary', onClick: async b => {
       const f = api.$('form', b), err = api.$('#pErr', b);
+      const fAvant = p.fonction || '';
       for (const k of ['civilite', 'prenom', 'nom', 'naissance', 'bapteme', 'fonction', 'statut', 'assemblee', 'telephone', 'fixe', 'email', 'adresse', 'cp', 'ville', 'notes']) p[k] = f[k].value.trim();
+      // fonction changée à la main : notée aussi dans l'étude des assemblées (cycle le plus récent), pour rester la même partout
+      if ((p.fonction || '') !== fAvant) { p.fctAt = Date.now(); if (p.id && App.circo?.setFonctions) App.circo.setFonctions([{p, v: p.fonction}]); }
       if (p.statut === 'PNB' && p.bapteme) { err.textContent = 'Un PNB n’est pas baptisé : retirez la date de baptême ou changez le statut.'; err.classList.remove('hidden'); return false; }
       if (p.naissance && p.bapteme && p.bapteme < p.naissance) { err.textContent = 'La date de baptême est antérieure à la date de naissance.'; err.classList.remove('hidden'); return false; }
       p.nom = p.nom.toUpperCase();
@@ -525,11 +528,17 @@ App.annuaire = (() => {
     if (!plan) return false;
     const addedP = [];
     for (const i of plan.add) { const p = {id: api.uid(), ...nouveaux[i]}; api.data.persons.push(p); addedP.push(p); ensureCongregation(p.assemblee); }
-    for (const id of plan.mod) { const [i, j] = id.split('.').map(Number); const m = modifs[i], c = m.changes[j]; m.person[c.k] = c.k === 'nom' ? c.val.toUpperCase() : c.val; if (c.k === 'assemblee') ensureCongregation(c.val); }
+    for (const id of plan.mod) { const [i, j] = id.split('.').map(Number); const m = modifs[i], c = m.changes[j]; m.person[c.k] = c.k === 'nom' ? c.val.toUpperCase() : c.val; if (c.k === 'assemblee') ensureCongregation(c.val); if (c.k === 'fonction') m.person.fctAt = Date.now(); }
     const del = new Set(plan.del.map(i => absents[i]));
     if (del.size) api.data.persons = api.data.persons.filter(q => !del.has(q));
     const cyc = App.circo?.noteListChanges ? App.circo.noteListChanges(addedP, [...del], fileName) : 0;
     api.save();
+    // fonctions venues du fichier : proposées aussi pour l'étude des assemblées (Circonscription, cycle le plus récent)
+    const fcts = [...plan.mod.map(id => { const [i, j] = id.split('.').map(Number), m = modifs[i], c = m.changes[j]; return c.k === 'fonction' ? {p: m.person, v: c.val} : null; }).filter(Boolean),
+      ...addedP.filter(p => p.fonction).map(p => ({p, v: p.fonction}))];
+    const dc = App.circo?.dernierCycle?.();
+    if (fcts.length && dc && await api.confirm('Fonctions', `${fcts.length} fonction(s) changée(s) par ce fichier (${fcts.slice(0, 6).map(({p, v}) => `${p.prenom || ''} ${(p.nom || '').toUpperCase()} : ${v || 'aucune'}`.trim()).join(' ; ')}${fcts.length > 6 ? ' ; …' : ''}). Les mettre à jour aussi dans Circonscription (étude du cycle ${dc}) ? Ainsi toute l’application affiche les mêmes fonctions.`, 'Mettre à jour partout')) {
+      App.circo.setFonctions(fcts); api.toast(`${fcts.length} fonction(s) mise(s) à jour aussi dans le cycle ${dc}`); }
     api.toast(`${plan.add.length} ajout(s), ${plan.mod.length} changement(s), ${del.size} suppression(s)${cyc && (addedP.length || del.size) ? ` · noté dans l’analyse du cycle ${cyc}` : ''}`);
     return true;
   }
