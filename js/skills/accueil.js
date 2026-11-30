@@ -15,7 +15,9 @@ App.registerSkill({
       <p>${s.circo?.code || s.circo?.nom ? `Circonscription <strong>${api.esc([s.circo.code, s.circo.nom].filter(Boolean).join(' — '))}</strong> · ${api.data.congregations.length} assemblée(s) · ` : ''}Toutes vos données sont chiffrées sur cet appareil.</p></div></div>
       <div class="stack">
         ${backupNotice}${profilNotice}${(() => { const L = App.itineraire ? App.itineraire.alerts() : []; if (!L.length) return '';
-          return `<div class="notice ${L.some(x => x.retard) ? 'danger' : 'warn'}"><strong>⚠ Courriers à envoyer</strong> <span class="small">(S-302 : 4 mois avant la visite · lettre aux anciens : 6 semaines avant)</span><ul style="margin:6px 0 0 18px;padding:0">${L.map(x => `<li><strong>${api.esc(x.r.asm || x.r.libelle)}</strong> — visite du ${x.s.toLocaleDateString('fr-FR')} : ${x.items.map(it => `<span style="color:${it.retard ? 'var(--danger,#c00)' : 'inherit'}">${api.esc(App.itineraire.echeance(it))}</span>`).join(' · ')}</li>`).join('')}</ul><a href="#/itineraire">Ouvrir l’itinéraire</a></div>`; })()}
+          // accueil : seulement le nombre de courriers à envoyer (le détail est dans l'itinéraire)
+          const n = L.reduce((t, x) => t + x.items.length, 0), r = L.reduce((t, x) => t + x.items.filter(it => it.retard).length, 0);
+          return `<div class="notice ${r ? 'danger' : 'warn'}"><strong>⚠ ${n} courrier${n > 1 ? 's' : ''} à envoyer</strong>${r ? ` <span>dont ${r} en retard</span>` : ''} — <a href="#/itineraire">voir le détail dans l’itinéraire</a></div>`; })()}
         <div class="grid">
           <a class="card" href="#/annuaire" style="text-decoration:none;color:inherit"><div class="muted small">Annuaire</div><div class="stat">${d.persons.length}</div><div class="small muted">personnes · ${d.congregations.length} assemblées</div></a>
           <a class="card" href="#/modeles" style="text-decoration:none;color:inherit"><div class="muted small">Modèles</div><div class="stat">${d.templates.length}</div><div class="small muted">modèles de documents</div></a>

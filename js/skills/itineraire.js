@@ -8,10 +8,10 @@ App.fields.register('visite', 'Semaine spéciale', [
    avec suivi des formulaires (S-302, jw.org, courrier) et des tâches. Les dates se calculent semaine par semaine
    à partir du premier mardi : déplacer une ligne déplace la visite, les dates suivent. */
 /* Rappels d'envoi : le S-302 au plus tard 4 mois avant la semaine de la visite, la lettre aux anciens (« Cour. »)
-   au plus tard 6 semaines avant. Le rappel apparaît 3 semaines avant la date limite et reste tant que ce n'est pas envoyé. */
+   au plus tard 6 semaines avant. Le rappel apparaît 8 jours avant la date limite et reste tant que ce n'est pas envoyé. */
 App.itineraire = {
   DELAIS: {s302: {mois: 4, lib: 'S-302'}, cour: {jours: 42, lib: 'lettre aux anciens'}},
-  AVANCE: 21,
+  AVANCE: 8,
   limite(s, k) { const d = new Date(s); const D = this.DELAIS[k]; if (D.mois) d.setMonth(d.getMonth() - D.mois); else d.setDate(d.getDate() - D.jours); return d; },
   alerts() {
     const api = App.api, L = api.moduleData('itineraire', {annees: []}).annees, out = [];
