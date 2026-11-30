@@ -1741,8 +1741,28 @@ App.circo = (() => {
   const ageAt = (naiss, iso) => { if (!naiss || !iso) return null; const [y, m, d] = naiss.split('-').map(Number), [Y, M, D2] = iso.split('-').map(Number); if (!y) return null; return Y - y - ((M < m || (M === m && D2 < (d || 1))) ? 1 : 0); };
   const ageOf = (x, a) => { if (x.age !== undefined && x.age !== '' && x.age !== null) return +x.age; const p = x.pid && api.data.persons.find(q => q.id === x.pid); return p ? ageAt(p.naissance, a.date) : null; };
   const ansTxt = n => n === null || isNaN(n) ? '' : `${n} an${n > 1 ? 's' : ''}`;
+  /* Annuaire : la date de baptême (et le statut PNB retiré) suit la liste des baptisés.
+     L'ancienne valeur est gardée pour être remise si le baptisé est retiré de la liste. */
+  function baptAnnuaire(x, a) {
+    let p = x.pid && api.data.persons.find(q => q.id === x.pid);
+    if (!p && x.nom) { const c = api.data.persons.filter(q => api.norm(q.nom) === api.norm(x.nom) && api.norm(q.prenom) === api.norm(x.prenom || '') && (!x.asm || !q.assemblee || ckey(q.assemblee) === ckey(x.asm)));
+      if (c.length === 1) { p = c[0]; x.pid = p.id; } }
+    if (!p || !a.date || p.bapteme === a.date) return null;
+    if (!x.prev) x.prev = {bapteme: p.bapteme || '', statut: p.statut || ''};
+    const avant = p.bapteme; p.bapteme = a.date; if (p.statut === 'PNB') p.statut = '';
+    return {p, avant};
+  }
+  function baptRetire(x, a) {
+    const p = x.pid && api.data.persons.find(q => q.id === x.pid);
+    if (!p || !x.prev || p.bapteme !== a.date) return null;
+    p.bapteme = x.prev.bapteme; if (!p.bapteme && x.prev.statut === 'PNB') p.statut = 'PNB';
+    return p;
+  }
+  const majToast = res => { const r = res.filter(Boolean); if (!r.length) return;
+    api.toast(`Annuaire mis à jour : date de baptême de ${r.map(({p, avant}) => `${p.prenom || ''} ${(p.nom || '').toUpperCase()}`.trim() + (avant ? ` (remplace le ${avant.split('-').reverse().join('/')})` : '')).join(', ')}`); };
   function baptemesView(el, state) {
     const S = store(), B = S.baptemes ??= [], asms = S.assemblees.filter(a => !isGroup(a));
+    { const res = B.flatMap(a => (a.baptises || []).map(x => baptAnnuaire(x, a))); if (res.some(Boolean)) { api.save(); majToast(res); } }
     const ans = [...new Set(B.map(a => anneeServ(a.date)))].sort((a, b) => b - a), cur = anneeServ(new Date().toISOString().slice(0, 10));
     if (!ans.includes(cur)) ans.unshift(cur);
     ans.sort((a, b) => b - a);
@@ -1805,6 +1825,7 @@ App.circo = (() => {
           const date = api.$('#acD', b).value; if (!date) { api.toast('Indiquez la date', 'error'); return false; }
           return {type: api.$('input[name=acT]:checked', b).value, date, lieu: api.$('#acL', b).value.trim()}; }}]});
       if (!r) return;
+      if (a && a.date !== r.date) for (const x of a.baptises || []) { const p = x.pid && api.data.persons.find(q => q.id === x.pid); if (p && p.bapteme === a.date) p.bapteme = r.date; }
       if (a) Object.assign(a, r); else B.push({id: api.uid(), ...r, baptises: []});
       state.an = anneeServ(r.date); api.save(); redraw();
     };
@@ -1815,10 +1836,10 @@ App.circo = (() => {
       api.$('[data-edit]', card).onclick = () => edit(a);
       api.$('[data-del]', card).onclick = async () => {
         if (!await api.confirm('Supprimer', `Supprimer l’${a.type} du ${jourCourt(a.date)} et ses ${a.baptises.length} baptisé(s) ?`, 'Supprimer', true)) return;
-        B.splice(B.indexOf(a), 1); api.save(); redraw(); };
+        for (const x of a.baptises) baptRetire(x, a); B.splice(B.indexOf(a), 1); api.save(); redraw(); };
       card.querySelectorAll('tbody [data-k]').forEach(x => x.addEventListener('change', () => {
         const b = a.baptises[+x.closest('tr').dataset.i]; b[x.dataset.k] = x.dataset.k === 'nom' ? x.value.trim().toUpperCase() : x.dataset.k === 'age' ? (x.value === '' ? '' : Math.round(+x.value)) : x.value.trim(); api.save(); redraw(); }));
-      card.querySelectorAll('[data-rm]').forEach(x => x.addEventListener('click', () => { a.baptises.splice(+x.closest('tr').dataset.i, 1); api.save(); redraw(); }));
+      card.querySelectorAll('[data-rm]').forEach(x => x.addEventListener('click', () => { const [b] = a.baptises.splice(+x.closest('tr').dataset.i, 1); const p = baptRetire(b, a); api.save(); redraw(); if (p) api.toast(`Annuaire : date de baptême de ${p.prenom || ''} ${(p.nom || '').toUpperCase()} remise comme avant`); }));
       const inp = api.$('[data-add]', card);
       const add = () => {
         const v = inp.value.trim(); if (!v) return; inp.value = '';
