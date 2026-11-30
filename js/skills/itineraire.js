@@ -117,7 +117,7 @@ App.registerSkill({
     function render() {
       const L = store().annees.sort((a, b) => a.debut.localeCompare(b.debut)), A = current();
       el.innerHTML = `<div class="page-head"><div><h1>🗓️ Itinéraire</h1><p>Planning de l’année de service, semaine par semaine. Déplacez une ligne avec ↑ ↓ : les dates suivent.</p></div>
-        <div class="row" style="flex-wrap:wrap"><button class="btn" id="iImp">Importer un fichier Excel</button><button class="btn" id="iLet" title="Reprendre la lettre au CCA de Publipostage.xlsm">Importer ma lettre au CCA</button><button class="btn" id="iS302" title="Formulaire S-302 officiel (PDF à remplir)">${s302Doc() ? 'S-302 officiel ✓' : 'Importer le S-302 officiel'}</button>${A ? '<button class="btn" id="iLot">S-302 en lot</button>' : ''}<button class="btn primary" id="iNew">Nouvelle année de service</button>${A ? '<button class="btn" id="iPdf">PDF</button>' : ''}</div></div>
+        <div class="row" style="flex-wrap:wrap"><button class="btn" id="iImp">Importer un fichier Excel</button><button class="btn" id="iLet" title="Reprendre la lettre au CCA de Publipostage.xlsm">Importer ma lettre au CCA</button><button class="btn" id="iS302" title="Formulaire S-302 officiel (PDF à remplir)">${s302Doc() ? 'S-302 officiel ✓' : 'Importer le S-302 officiel'}</button>${A ? '<button class="btn" id="iLot">S-302 en lot</button>' : ''}<button class="btn primary" id="iNew">Nouvelle année de service</button>${A ? '<button class="btn" id="iPdf">PDF</button><button class="btn" id="iCal" title="Calendrier de l’année civile : 12 mois, un jour par ligne, les semaines en blocs de couleur">Calendrier PDF</button>' : ''}</div></div>
         ${L.length ? `<div class="row" style="gap:6px;margin-bottom:12px;flex-wrap:wrap">${L.map(a => `<button class="btn${a === A ? ' primary' : ''}" data-year="${a.id}">${api.esc(a.titre)}</button>`).join('')}</div>` : ''}
         ${A ? yearView(A) : `<div class="card"><p>Aucun itinéraire. Importez votre fichier Excel (une feuille par année, comme « 2027 A et B ») ou créez une nouvelle année de service.</p></div>`}`;
       api.$('#iImp', el).onclick = importXlsx;
@@ -190,6 +190,14 @@ App.registerSkill({
       for (const b of api.$$('[data-goto]', el)) b.onclick = () => { const i = +b.dataset.goto; b.dataset.k === 's302' && s302Doc() ? s302Flow(A, i) : docFlow(A, i, b.dataset.k); };
       api.$('#iVac', el).onclick = async () => { if (A.semaines.some(r => r.zone) && !(await api.confirm('Vacances scolaires', 'La colonne « Vacances » sera remplacée par les dates officielles de l’Éducation nationale (data.education.gouv.fr).', 'Mettre à jour'))) return; if (await majVacances(A)) redraw(); };
       api.$('#iDelY', el).onclick = async () => { if (!(await api.confirm('Supprimer l’année', `Supprimer l’itinéraire « ${A.titre} » ?`, 'Supprimer', true))) return; store().annees.splice(store().annees.indexOf(A), 1); state.id = null; api.save(); render(); };
+      if (api.$('#iCal', el)) api.$('#iCal', el).onclick = async () => {
+        // années civiles couvertes par les itinéraires enregistrés
+        const ys = new Set(); for (const a of store().annees) { const s0 = D(a.debut), e0 = add(s0, 7 * a.semaines.length); for (let y = s0.getFullYear(); y <= e0.getFullYear(); y++) ys.add(y); }
+        const list = [...ys].sort(), def = list.includes(today().getFullYear()) ? today().getFullYear() : list.at(-1);
+        const y = list.length > 1 ? await api.modal({title: 'Calendrier PDF', body: `<label class="field"><span>Année civile</span><select id="cY">${list.map(v => `<option ${v === def ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+          <p class="small muted">Janvier à décembre, à partir des semaines de tous les itinéraires enregistrés.</p>`, actions: [{label: 'Annuler', value: null}, {label: 'Créer le PDF', kind: 'primary', onClick: b => +api.$('#cY', b).value}]}) : def;
+        if (!y) return;
+        try { api.download(`Calendrier ${y}.pdf`, await calendrier(y)); } catch (e) { console.error(e); api.toast('PDF impossible : ' + e.message, 'error'); } };
       if (api.$('#iPdf', el)) api.$('#iPdf', el).onclick = async () => { try { api.download(`Itinéraire ${A.titre}.pdf`, await pdf(A)); } catch (e) { api.toast('PDF impossible : ' + e.message, 'error'); } };
       for (const tr of api.$$('tr[data-i]', el)) {
         const r = A.semaines[+tr.dataset.i];
@@ -461,6 +469,81 @@ App.registerSkill({
         if (ids.mark) r.s302 = true; }
       api.download(`S-302 ${A.titre}.zip`, App.files.zip(entries)); api.save(); render();
       api.toast(`${entries.length} S-302 générés`);
+    }
+
+
+    /* ---------- Calendrier de l'année civile (A4 paysage) : 12 colonnes de mois, un jour par ligne,
+       chaque semaine de l'itinéraire en bloc de couleur du mardi au dimanche, week-ends grisés,
+       jours fériés en rouge, numéro de semaine le lundi. */
+    const paques = y => { const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1; return new Date(y, mo - 1, da); };
+    function feries(y) {
+      const P = paques(y), f = {[`${y}-01-01`]: 'Jour de l’an', [`${y}-05-01`]: 'Fête du travail', [`${y}-05-08`]: 'Victoire 1945', [`${y}-07-14`]: 'Fête nationale', [`${y}-08-15`]: 'Assomption', [`${y}-11-01`]: 'Toussaint', [`${y}-11-11`]: 'Armistice 1918', [`${y}-12-25`]: 'Noël'};
+      f[iso(add(P, 1))] = 'Lundi de Pâques'; f[iso(add(P, 39))] = 'Ascension'; f[iso(add(P, 50))] = 'Lundi de Pentecôte';
+      return f;
+    }
+    const CAL = {visite: ['#f8cbad', '#1f2328'], src: ['#d9d9d9', '#1f2328'], vacances: ['#e2efda', '#1f2328'], repos: ['#e2efda', '#1f2328'], pp: ['#fde9e1', '#1f2328'],
+      formation: ['#2e75b6', '#ffffff'], ac: ['#ffffff', '#c00000'], ar: ['#ffffff', '#c00000'], memorial: ['#ffffff', '#c00000'], autre: ['#f2f2f2', '#1f2328']};
+    async function calendrier(Y) {
+      const {PDFDocument, StandardFonts, rgb} = window.PDFLib, T = t => App.pdf.clean(String(t ?? ''));
+      const doc = await PDFDocument.create(); doc.setTitle(`Calendrier ${Y}`); doc.setCreator('Mon Bureau');
+      const R = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
+      const W = 841.89, H = 595.28, M = 18, page = doc.addPage([W, H]);
+      const hex = h => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
+      const ink = hex('#1f2328'), mute = hex('#7a7f87'), grid = hex('#9aa3ad'), red = hex('#c00000'), we = hex('#dce4f2'), headBg = hex('#d9e1f2');
+      // jour → semaine de l'itinéraire (mardi → dimanche)
+      const byDay = {};
+      for (const A of store().annees) A.semaines.forEach((r, i) => { if (!r.libelle && r.type === 'autre') return; const w = weekOf(A, i); for (let k = 0; k <= 5; k++) byDay[iso(add(w.s, k))] = {r, key: A.id + ':' + i}; });
+      const label = r => { const t = isV(r.type) && r.asm ? r.asm : String(r.libelle || '').split(/\s[*(]|\s-\s|\s\d+\s*min/)[0]; return t.trim(); };
+      const F = feries(Y), JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'], MOIS = ['JANVIER', 'FÉVRIER', 'MARS', 'AVRIL', 'MAI', 'JUIN', 'JUILLET', 'AOÛT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DÉCEMBRE'];
+      page.drawText(String(Y), {x: M, y: H - M - 24, size: 26, font: B, color: red});
+      if (App.circoNom()) { const t = T(`Itinéraire — ${App.circoNom()}`); page.drawText(t, {x: W - M - B.widthOfTextAtSize(t, 10), y: H - M - 16, size: 10, font: B, color: hex('#1f3f66')}); }
+      const top = H - M - 34, headH = 16, colW = (W - 2 * M) / 12, dayW = colW * .42, evW = colW - dayW, rowH = (top - headH - M - 16) / 31;
+      const fit = (t, f, z, w) => { t = T(t); while (t.length > 1 && f.widthOfTextAtSize(t, z) > w) t = t.slice(0, -1); return t; };
+      const wrap = (t, f, z, w) => { const out = []; let cur = ''; for (const word of T(t).split(/\s+/)) { const n = cur ? cur + ' ' + word : word; if (f.widthOfTextAtSize(n, z) <= w) cur = n; else { if (cur) out.push(cur); cur = f.widthOfTextAtSize(word, z) <= w ? word : fit(word, f, z, w); } } if (cur) out.push(cur); return out; };
+      for (let m = 0; m < 12; m++) {
+        const x0 = M + m * colW, nd = new Date(Y, m + 1, 0).getDate();
+        page.drawRectangle({x: x0, y: top - headH, width: colW, height: headH, color: headBg, borderColor: grid, borderWidth: .6});
+        const mt = T(MOIS[m]); page.drawText(mt, {x: x0 + (colW - B.widthOfTextAtSize(mt, 7.5)) / 2, y: top - headH + 5, size: 7.5, font: B, color: ink});
+        // jours
+        for (let d = 1; d <= nd; d++) {
+          const dt = new Date(Y, m, d), k = iso(dt), y0 = top - headH - d * rowH, wd = dt.getDay(), fer = F[k], blk = byDay[k];
+          if (wd === 0 || wd === 6) { page.drawRectangle({x: x0, y: y0, width: dayW, height: rowH, color: we}); if (!blk) page.drawRectangle({x: x0 + dayW, y: y0, width: evW, height: rowH, color: we}); }
+          const fz = Math.min(6.6, rowH * .5);
+          page.drawText(T(`${JOURS[wd]} ${String(d).padStart(2, '0')}`), {x: x0 + 2.5, y: y0 + (rowH - fz) / 2 + 1, size: fz, font: fer ? B : R, color: fer ? red : ink});
+          if (!blk) {
+            if (fer) page.drawText(fit(fer, R, 4.6, evW - (wd === 1 ? 11 : 3)), {x: x0 + dayW + 2, y: y0 + (rowH - 4.6) / 2 + 1, size: 4.6, font: R, color: mute});
+            if (wd === 1) { const n = String(isoWeek(dt)); page.drawText(n, {x: x0 + colW - 2 - R.widthOfTextAtSize(n, 5.2), y: y0 + (rowH - 5.2) / 2 + 1, size: 5.2, font: R, color: mute}); }
+          }
+          page.drawLine({start: {x: x0, y: y0}, end: {x: x0 + colW, y: y0}, thickness: .25, color: grid});
+        }
+        // blocs des semaines (coupés au changement de mois)
+        let d = 1;
+        while (d <= nd) {
+          const b = byDay[iso(new Date(Y, m, d))]; if (!b) { d++; continue; }
+          let e = d; while (e < nd && byDay[iso(new Date(Y, m, e + 1))]?.key === b.key) e++;
+          const [bg, fg] = CAL[b.r.type] || CAL.autre, yTop = top - headH - (d - 1) * rowH, h = (e - d + 1) * rowH;
+          page.drawRectangle({x: x0 + dayW, y: yTop - h, width: evW, height: h, color: hex(bg), borderColor: grid, borderWidth: .5});
+          const txt = label(b.r); let z = 6.2;
+          while (z > 3.6 && T(txt).split(/\s+/).some(w2 => B.widthOfTextAtSize(w2, z) > evW - 3)) z -= .2;   // le mot le plus long tient sur la largeur
+          let lines = wrap(txt, B, z, evW - 3);
+          while (lines.length * z * 1.15 > h - 2 && z > 3.6) { z -= .2; lines = wrap(txt, B, z, evW - 3); }
+          lines = lines.slice(0, Math.max(1, Math.floor((h - 2) / (z * 1.15))));
+          const yc = yTop - h / 2 + (lines.length * z * 1.15) / 2 - z;
+          lines.forEach((l, j) => page.drawText(l, {x: x0 + dayW + (evW - B.widthOfTextAtSize(l, z)) / 2, y: yc - j * z * 1.15 + 1, size: z, font: B, color: hex(fg)}));
+          d = e + 1;
+        }
+        page.drawRectangle({x: x0, y: top - headH - 31 * rowH, width: colW, height: 31 * rowH, borderColor: grid, borderWidth: .6});
+        page.drawLine({start: {x: x0 + dayW, y: top - headH}, end: {x: x0 + dayW, y: top - headH - nd * rowH}, thickness: .4, color: grid});
+      }
+      // légende
+      let lx = M; const ly = M - 2;
+      for (const [k, l] of [['visite', 'Visite'], ['src', 'Visite SRC'], ['vacances', 'Vacances / repos'], ['pp', 'Semaine PP'], ['formation', 'Formation / école'], ['ac', 'Assemblée / Mémorial'], ['autre', 'Autre']]) {
+        const [bg, fg] = CAL[k]; page.drawRectangle({x: lx, y: ly, width: 10, height: 7, color: hex(bg), borderColor: grid, borderWidth: .4});
+        page.drawText(T(l), {x: lx + 13, y: ly + 1, size: 6.2, font: R, color: k === 'ac' ? red : ink}); lx += 18 + R.widthOfTextAtSize(T(l), 6.2) + 10; }
+      page.drawRectangle({x: lx, y: ly, width: 10, height: 7, color: we}); page.drawText(T('Week-end'), {x: lx + 13, y: ly + 1, size: 6.2, font: R, color: ink}); lx += 60;
+      page.drawText(T('Jours fériés en rouge · n° de semaine le lundi'), {x: lx, y: ly + 1, size: 6.2, font: R, color: mute});
+      const pied = T(`Mon Bureau${App.circoPied()} · imprimé le ${api.dateLongue()}`); page.drawText(pied, {x: W - M - R.widthOfTextAtSize(pied, 6), y: ly + 1, size: 6, font: R, color: mute});
+      return new Blob([await doc.save()], {type: 'application/pdf'});
     }
 
     async function pdf(A) {
