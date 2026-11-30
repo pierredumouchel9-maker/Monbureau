@@ -13,7 +13,7 @@ App.circoArchive = (() => {
   // Range la circonscription active dans data.circos et vide les emplacements
   async function park() {
     const d = api.data, a = active();
-    const docs = Object.fromEntries(api.docs.list().filter(x => x.kind !== 's302form').map(({id, ...m}) => [id, m]));
+    const docs = Object.fromEntries(api.docs.list().filter(x => x.kind !== 's302form' && x.module !== 'documents').map(({id, ...m}) => [id, m]));
     const snap = {id: a.id, code: a.code || '', nom: a.nom || '', entete: d.settings.profil.entete || '', persons: d.persons, congregations: d.congregations,
       modules: Object.fromEntries(MODS.filter(m => d.modules[m]).map(m => [m, d.modules[m]])), docs, rangeeLe: new Date().toISOString()};
     for (const id of Object.keys(docs)) delete d.docs[id];
