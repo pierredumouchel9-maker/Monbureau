@@ -1114,6 +1114,12 @@ App.circo = (() => {
   }
   /* ---------- Fiche assemblée (PDF, A4 portrait) : indicateurs du dernier cycle (écart avec le précédent),
      responsables, puis la fiche de l'assemblée (salle, places, communes, témoignage public…) ---------- */
+  // Nouveaux proclamateurs (Nv.pro) = nouveaux PNB du cycle (un nouveau proclamateur n'est pas encore baptisé), d'après la liste des proclamateurs
+  function nvproCount(c, asm) {
+    const rows = membersAt(asm, c).map(p => ({p, e: entry(c, p)})).filter(r => !DEPARTS.includes(r.e.evt));
+    if (!rows.length) return null;
+    return rows.filter(r => { const pv = prevStatut(c, r.p), ev = r.e.evt || autoEvt(pv, r.e.statut); return ev === 'Nouveau PNB' || sigList(c, r.p, r.e, pv, ev).includes('Nouveau PNB'); }).length;
+  }
   async function ficheAsmPdf(name) {
     const {PDFDocument, StandardFonts, rgb} = window.PDFLib, T = t => App.pdf.clean(String(t ?? ''));
     const S = store(), f = S.fiches[name] || {}, cy = sortedCycles(), c = cy.at(-1), pv = c ? prevCycle(c) : null;
@@ -1143,7 +1149,8 @@ App.circo = (() => {
         const inds = IND.filter(i => i.g === g); need(14 + Math.ceil(inds.length / cols) * (bh + gap));
         txt(g, M, y - 8, {font: B, size: 8, color: mute}); y -= 11;
         inds.forEach((ind, k) => { const col = k % cols, x = M + col * (bw + gap); if (col === 0 && k) y -= bh + gap;
-          const v = n(c.valeurs[name]?.[ind.k]), p = pv ? n(pv.valeurs[name]?.[ind.k]) : null, ratio = RATIO[ind.k] ? n(c.valeurs[name]?.[RATIO[ind.k]]) : null;
+          const val = (cy2, k) => { const x = n(cy2.valeurs[name]?.[k]); return x === null && k === 'nvpro' ? nvproCount(cy2, name) : x; };
+          const v = val(c, ind.k), p = pv ? val(pv, ind.k) : null, ratio = RATIO[ind.k] ? n(c.valeurs[name]?.[RATIO[ind.k]]) : null;
           page.drawRectangle({x, y: y - bh, width: bw, height: bh, color: soft, borderColor: line, borderWidth: .5});
           txt(ind.t || ind.l, x + 5, y - 10, {size: 7, color: mute, w: bw - 10});
           txt(v === null ? '—' : fmt(v), x + 5, y - 22, {font: B, size: 12, color: v === null ? mute : blue});
@@ -1734,11 +1741,11 @@ App.circo = (() => {
         ['procl', s21 ? 'Total des proclamateurs = S-21 pointées (PP et PNB compris)' : 'Total des proclamateurs (aucune S-21 pointée : total de la liste)', totP], ['totalin', 'Inactifs (Total IN)', cnt('IN')], ['pp', 'Pionniers permanents (PP)', cnt('PP')],
         ['eb', 'Études bibliques (E.B.)', sum('eb')], ['ebpp', 'Études bibliques des PP (EB PP)', rows.filter(r => r.e.statut === 'PP').reduce((s, r) => s + (Number(r.e.eb) || 0), 0)],
         ['ir', 'Proclamateurs irréguliers (IR)', live.filter(r => r.e.ir > 0).length], ['pa', 'Pionniers auxiliaires (PA, PAP compris)', live.filter(r => r.e.pa > 0 && !['PP', 'PAP', 'PS'].includes(r.e.statut)).length + cnt('PAP')],
-        ['nvpro', 'Nouveaux proclamateurs : baptisés + emménagements (Nv.pro)', evtCount('Baptisé') + evtCount('Emménagement')], ['redact', 'De nouveau actifs (red.act.)', evtCount('De nouveau actif')]];
+        ['nvpro', 'Nouveaux proclamateurs = nouveaux PNB (Nv.pro)', nvproCount(c, asm) ?? 0], ['redact', 'De nouveau actifs (red.act.)', evtCount('De nouveau actif')]];
       const sel = await api.modal({title: `Reporter ${asm} dans le cycle ${c.code}`, body: `<div class="stack"><p class="small muted" style="margin:0">Cochez les valeurs à écrire dans le tableau de bord (les autres ne changent pas). Les chiffres sont ceux du bilan : déménagements et décès ne sont pas comptés.</p>
         ${s21 && s21 !== tot ? `<div class="notice small">Total reporté : les <strong>${s21}</strong> fiches S-21 pointées, comme sur le bilan. ${tot - s21} personne(s) de la liste n’ont pas de S-21 pointée et ne sont pas comptées.</div>` : ''}
         <table class="list"><tr><th></th><th>Indicateur</th><th style="text-align:right">Actuel</th><th style="text-align:right">D’après la liste</th></tr>
-        ${vals.map(([k, l, v]) => { const cur = n(c.valeurs[asm]?.[k]); return `<tr><td><input type="checkbox" data-k="${k}" ${(cur === null && !['nvpro', 'redact'].includes(k)) || (cur !== null && cur !== v && !['nvpro', 'redact'].includes(k)) ? 'checked' : ''}></td><td>${l}</td><td style="text-align:right">${fmt(cur)}</td><td style="text-align:right"><strong>${v}</strong></td></tr>`; }).join('')}</table></div>`,
+        ${vals.map(([k, l, v]) => { const cur = n(c.valeurs[asm]?.[k]); return `<tr><td><input type="checkbox" data-k="${k}" ${(cur === null && !['redact'].includes(k)) || (cur !== null && cur !== v && !['redact'].includes(k)) ? 'checked' : ''}></td><td>${l}</td><td style="text-align:right">${fmt(cur)}</td><td style="text-align:right"><strong>${v}</strong></td></tr>`; }).join('')}</table></div>`,
         actions: [{label: 'Annuler', value: null}, {label: 'Reporter', kind: 'primary', onClick: b => api.$$('input[data-k]:checked', b).map(i => i.dataset.k)}]});
       if (!sel || !sel.length) return;
       c.valeurs[asm] ??= {};
