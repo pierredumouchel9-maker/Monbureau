@@ -1779,9 +1779,14 @@ App.circo = (() => {
     const ages = l => l.map(o => ageOf(o.x, o.a)).filter(v => v !== null && !isNaN(v));
     const C = cnt(all), Cp = cnt(prevAll), A = ages(all);
     // en-tête
-    txt(`Baptêmes — année de service ${anLib(an)}`, M, y - 16, {font: Bd, size: 17, color: blue});
-    if (App.circoNom()) right(App.circoNom(), W - M, y - 14, {font: Bd, size: 10, color: blue});
-    y -= 24; page.drawLine({start: {x: M, y}, end: {x: W - M, y}, thickness: 1, color: blue}); y -= 12;
+    // en-tête sur trois lignes : circonscription, titre, année de service et assemblées
+    const cn = App.circoNom() || '';
+    if (cn) { txt(cn.toUpperCase(), M, y - 9, {font: Bd, size: 8.5, color: mute}); y -= 14; }
+    txt('Bilan des baptêmes', M, y - 18, {font: Bd, size: 20, color: blue});
+    right(`Année de service ${anLib(an)}`, W - M, y - 17, {font: Bd, size: 12, color: blue});
+    y -= 26;
+    txt(L.length ? `Assemblées de circonscription : ${L.map(a => `${a.type} du ${jourLong(a.date).replace(/^\S+ /, '')}`).join(' et ')}` : 'Aucune assemblée de circonscription enregistrée', M, y - 8, {size: 9, color: mute, w: W - 2 * M});
+    y -= 14; page.drawLine({start: {x: M, y}, end: {x: W - M, y}, thickness: 1, color: blue}); y -= 12;
     // chiffres clés
     const d = (v, p) => prevAll.length ? `${v - p > 0 ? '+' : ''}${v - p} / ${anLib(an - 1)}` : '';
     const kp = [['Baptêmes', C.t, d(C.t, Cp.t)], ['Frères', C.f, d(C.f, Cp.f)], ['Sœurs', C.s, d(C.s, Cp.s)],
