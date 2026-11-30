@@ -65,6 +65,9 @@ App.annuaire = (() => {
   /* ---------- Fiche personne ---------- */
   /* ---------- Photos (trombinoscope) ---------- */
   // Réduit une image à 240 px de côté au plus, en JPEG : quelques kilo-octets par photo.
+  // photos venues d'une liste importée : redimensionnées comme les autres puis enregistrées en une fois
+  async function savePhotos(map) { const out = {}; for (const [id, blob] of Object.entries(map)) { try { out[id] = await resizePhoto(blob); } catch (e) { console.warn(e); } }
+    if (Object.keys(out).length) await api.photos.setMany(out); return Object.keys(out).length; }
   async function resizePhoto(file, max = 240) {
     const url = URL.createObjectURL(file);
     try {
@@ -355,6 +358,8 @@ App.annuaire = (() => {
     try { sheets = await App.files.readTable(file); } catch (e) { return api.toast('Lecture impossible : ' + e.message, 'error'); }
     sheets = sheets.filter(s => s.rows.some(r => r.some(c => String(c).trim()))).map(verticalToTable).map(rolesToTable);
     if (!sheets.length) return api.toast('Le fichier ne contient aucune donnée.', 'error');
+    // photos contenues dans la liste (Excel, Word, PDF), rattachées ensuite aux personnes par leur nom
+    let photos = []; try { photos = await App.files.photosIn(file); } catch (e) { console.warn('Photos non lues', e); }
     // Ligne des titres = celle des 20 premières qui contient le plus de titres reconnus (pas d'@ ni de longs textes).
     const isTitle = c => { const t = String(c ?? '').trim(); return t && t.length < 40 && !/@|\d{4,}/.test(t) && GUESS.some(([, re]) => re.test(api.norm(t))); };
     const detectHeader = rows => { let best = -1, score = 0; for (let i = 0; i < Math.min(rows.length, 20); i++) { const n = rows[i].filter(isTitle).length; if (n > score) { score = n; best = i; } } return best; };
@@ -456,6 +461,12 @@ App.annuaire = (() => {
           // Dédoublonnage dans le fichier lui-même puis contre l'annuaire.
           const unique = [];
           for (const p of people) { const q = unique.find(x => sameP(x, p)); if (q) { for (const f in p) if (!q[f] && p[f]) q[f] = p[f]; } else unique.push(p); }
+          // chaque photo va à la seule personne du fichier dont le nom et le prénom figurent dans le texte qui l'entoure
+          let nPh = 0;
+          const w = x => api.norm(x).replace(/[^a-z0-9]+/g, ' ').trim();
+          const cands = txt => { const t = ' ' + w(txt || '') + ' '; return unique.filter(p => p.nom && t.includes(' ' + w(p.nom) + ' ') && (!p.prenom || t.includes(' ' + w(p.prenom).split(' ')[0] + ' '))); };
+          for (const ph of photos) { let c = cands(ph.text); if (c.length !== 1 && ph.alt) c = cands(ph.alt);
+            if (c.length === 1 && !c[0].$photo) { Object.defineProperty(c[0], '$photo', {value: ph.blob, enumerable: false, configurable: true}); nPh++; } }
           const existing = indexOf(api.data.persons);
           const toAdd = unique.filter(p => !existing.has(p)), toMerge = unique.filter(p => existing.has(p));
           const badMail = unique.filter(p => !emailOk(p.email)).length;
@@ -463,7 +474,7 @@ App.annuaire = (() => {
           if (api.$('#impCong', b).value.trim()) mapped.add('assemblee');
           for (const k of ['cp', 'ville', 'telephone', 'fixe']) if (unique.some(p => p[k])) mapped.add(k);
           b._plan = unique.length ? {toAdd, toMerge, existing, unique, mapped} : null;
-          api.$('#impPrev', b).innerHTML = `<div class="notice small">${unique.length} personne(s) lue(s) : <strong>${toAdd.length} nouvelle(s)</strong>, ${toMerge.length} déjà présente(s)${compare ? '' : ' (les champs vides seront complétés)'}${people.length > unique.length ? `, ${people.length - unique.length} doublon(s) dans le fichier fusionné(s)` : ''}${badMail ? `, <span style="color:var(--warn)">${badMail} mail(s) à vérifier</span>` : ''}.
+          api.$('#impPrev', b).innerHTML = `<div class="notice small">${photos.length ? `📷 ${nPh} photo(s) reconnue(s) sur ${photos.length} trouvée(s) dans le fichier. ` : ''}${unique.length} personne(s) lue(s) : <strong>${toAdd.length} nouvelle(s)</strong>, ${toMerge.length} déjà présente(s)${compare ? '' : ' (les champs vides seront complétés)'}${people.length > unique.length ? `, ${people.length - unique.length} doublon(s) dans le fichier fusionné(s)` : ''}${badMail ? `, <span style="color:var(--warn)">${badMail} mail(s) à vérifier</span>` : ''}.
               <br>Coordonnées trouvées : <strong>${unique.filter(p => p.email).length}</strong> mail(s) · <strong>${unique.filter(p => p.telephone).length}</strong> portable(s) · <strong>${unique.filter(p => p.fixe).length}</strong> fixe(s) · <strong>${unique.filter(p => p.adresse || p.cp).length}</strong> adresse(s).
               ${sheets.length > 1 ? `<br><span class="muted">Le résultat ne convient pas ? Essayez une autre ${/\.(pdf|docx|txt)$/i.test(file.name) ? 'méthode de lecture' : 'feuille ou la lecture par blocs'} dans la liste ci-dessus.</span>` : ''}</div>
             <div class="table-wrap" style="margin-top:10px;max-height:220px"><table class="list"><tr><th>Nom</th><th>Prénom</th><th>Naissance</th><th>Baptême</th><th>Fonction</th><th>Portable</th><th>Fixe</th><th>Mail</th><th>Adresse</th><th>CP</th><th>Ville</th></tr>
@@ -478,8 +489,13 @@ App.annuaire = (() => {
     if (compare) { if (await compareFlow(result.unique, result.mapped, file.name) && onDone) onDone(); return; }
     const addRole = (q, role) => { if (role) q.resp = [...new Set([...(Array.isArray(q.resp) ? q.resp : []), role])]; };
     for (const {resp, ...p} of result.toAdd) { const q = {id: api.uid(), ...p}; api.data.persons.push(q); addRole(q, resp); ensureCongregation(p.assemblee); }
+    const phMap = {};
+    for (const src of result.toAdd) if (src.$photo) { const q = api.data.persons.find(x => x.nom === src.nom && x.prenom === src.prenom && x.assemblee === src.assemblee); if (q) phMap[q.id] = src.$photo; }
     for (const {resp, ...p} of result.toMerge) { const q = result.existing.find(p); for (const f in p) if (!q[f] && p[f]) q[f] = p[f]; addRole(q, resp); ensureCongregation(p.assemblee); }
-    api.save(); api.toast(`${result.toAdd.length} ajout(s), ${result.toMerge.length} fiche(s) complétée(s)`);
+    await api.photos.load();
+    for (const src of result.toMerge) if (src.$photo) { const q = result.existing.find(src); if (q && !api.photos.get(q.id)) phMap[q.id] = src.$photo; }
+    const nPhotos = await savePhotos(phMap);
+    api.save(); api.toast(`${result.toAdd.length} ajout(s), ${result.toMerge.length} fiche(s) complétée(s)${nPhotos ? ` · ${nPhotos} photo(s)` : ''}`);
     if (onDone) onDone();
   }
 
@@ -510,6 +526,8 @@ App.annuaire = (() => {
     }
     const inScope = q => !congs.length || congs.includes(api.norm(q.assemblee));
     const absents = api.data.persons.filter(q => inScope(q) && !fileIdx.has(q));
+    await api.photos.load();
+    const phList = unique.filter(p => p.$photo).map(p => { const q = byKey.find(p); return {p, q, has: q ? !!api.photos.get(q.id) : false, url: URL.createObjectURL(p.$photo)}; });
     const identiques = unique.length - nouveaux.length - modifs.length;
     const scopeTxt = congs.length ? `assemblée${congs.length > 1 ? 's' : ''} ${[...new Set(unique.map(p => p.assemblee).filter(Boolean))].join(', ')}` : 'tout l’annuaire';
 
@@ -528,6 +546,10 @@ App.annuaire = (() => {
           <td>${labelOf(c.k)} <span class="pill ${c.kind === 'vide' ? 'warn' : ''}">${kindTxt[c.kind]}</span></td>
           <td class="muted">${api.esc(shown(c.k, c.old)) || '—'}</td><td><strong>${api.esc(shown(c.k, c.val)) || (explicit.has(c.k) ? 'aucune' : '(vide)')}</strong></td></tr>`).join('')).join('')}</table></div>
         <p class="small muted" style="margin:0">Les champs vides dans le fichier ne sont pas cochés : par défaut, l’information de l’annuaire est conservée.</p>` : ''}
+      ${phList.length ? `<h3 style="margin:8px 0 0;font-size:15px">Photos du fichier (${phList.length})</h3>
+        <p class="small muted" style="margin:0">Cochées : les personnes sans photo dans l’annuaire et les nouvelles. Cochez les autres pour remplacer leur photo.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:10px">${phList.map((x, i) => `<label style="width:96px;text-align:center;font-size:12px;cursor:pointer"><img src="${x.url}" style="width:72px;height:72px;object-fit:cover;border-radius:50%;display:block;margin:0 auto 4px;border:1px solid var(--line)">
+          <input type="checkbox" data-ph="${i}" ${x.has ? '' : 'checked'}> ${api.esc(x.p.prenom || '')} ${api.esc((x.p.nom || '').toUpperCase())}${x.has ? '<div class="muted">a déjà une photo</div>' : !x.q ? '<div class="muted">nouvelle</div>' : ''}</label>`).join('')}</div>` : ''}
       ${absents.length ? `<h3 style="margin:8px 0 0;font-size:15px">${opts.absentTitle || 'Dans l’annuaire mais absentes du fichier'} (${absents.length})</h3>
         <p class="small muted" style="margin:0">${opts.absentNote || 'Elles ont peut-être déménagé ou changé d’assemblée.'} Cochez seulement celles à supprimer de l’annuaire.</p>
         <div class="table-wrap"><table class="list"><tr><th>Supprimer</th><th>Nom</th><th>Prénom</th><th>Assemblée</th><th>Portable</th></tr>
@@ -547,9 +569,9 @@ App.annuaire = (() => {
 
     const plan = await api.modal({title: 'Comparaison avec l’annuaire', wide: true, body,
       actions: [{label: 'Télécharger le rapport', onClick: () => { report(); return false; }}, {label: 'Annuler', value: null},
-        ...(nouveaux.length || modifs.length || absents.length ? [{label: 'Appliquer les changements cochés', kind: 'primary', onClick: async b => {
+        ...(nouveaux.length || modifs.length || absents.length || phList.length ? [{label: 'Appliquer les changements cochés', kind: 'primary', onClick: async b => {
           const sel = attr => api.$$(`input[${attr}]:checked`, b).map(i => i.getAttribute(attr));
-          const plan = {add: sel('data-new').map(Number), mod: sel('data-mod'), del: sel('data-abs').map(Number)};
+          const plan = {add: sel('data-new').map(Number), mod: sel('data-mod'), del: sel('data-abs').map(Number), ph: sel('data-ph').map(Number)};
           if (plan.del.length && !await api.confirm('Suppressions', `${plan.del.length} personne(s) vont être supprimées de l’annuaire. Pensez à faire une sauvegarde avant. Continuer ?`, 'Continuer', true)) return false;
           return plan; }}] : [])]});
     if (!plan) return false;
@@ -559,6 +581,11 @@ App.annuaire = (() => {
       p.resp = [...new Set([...(Array.isArray(p.resp) ? p.resp : []), role])]; };
     for (const i of plan.add) { const {resp, ...rest} = nouveaux[i]; const p = {id: api.uid(), ...rest}; api.data.persons.push(p); addedP.push(p); ensureCongregation(p.assemblee); if (resp) giveRole(p, resp); }
     for (const id of plan.mod) { const [i, j] = id.split('.').map(Number); const m = modifs[i], c = m.changes[j]; if (c.k === 'resp') { giveRole(m.person, c.val); continue; } m.person[c.k] = c.k === 'nom' ? c.val.toUpperCase() : c.val; if (c.k === 'assemblee') ensureCongregation(c.val); if (c.k === 'fonction') m.person.fctAt = Date.now(); }
+    // photos cochées : personne déjà dans l'annuaire, ou ajoutée à l'instant
+    const phMap = {};
+    for (const i of plan.ph || []) { const x = phList[i], q = x.q || addedP.find(a => a.nom === x.p.nom && a.prenom === x.p.prenom); if (q) phMap[q.id] = x.p.$photo; }
+    const nPhotos = await savePhotos(phMap);
+    for (const x of phList) URL.revokeObjectURL(x.url);
     const del = new Set(plan.del.map(i => absents[i]));
     if (del.size) api.data.persons = api.data.persons.filter(q => !del.has(q));
     const cyc = App.circo?.noteListChanges ? App.circo.noteListChanges(addedP, [...del], fileName) : 0;
@@ -569,7 +596,7 @@ App.annuaire = (() => {
     const dc = App.circo?.dernierCycle?.();
     if (fcts.length && dc && await api.confirm('Fonctions', `${fcts.length} fonction(s) changée(s) par ce fichier (${fcts.slice(0, 6).map(({p, v}) => `${p.prenom || ''} ${(p.nom || '').toUpperCase()} : ${v || 'aucune'}`.trim()).join(' ; ')}${fcts.length > 6 ? ' ; …' : ''}). Les mettre à jour aussi dans Circonscription (étude du cycle ${dc}) ? Ainsi toute l’application affiche les mêmes fonctions.`, 'Mettre à jour partout')) {
       App.circo.setFonctions(fcts); api.toast(`${fcts.length} fonction(s) mise(s) à jour aussi dans le cycle ${dc}`); }
-    api.toast(`${plan.add.length} ajout(s), ${plan.mod.length} changement(s), ${del.size} suppression(s)${cyc && (addedP.length || del.size) ? ` · noté dans l’analyse du cycle ${cyc}` : ''}`);
+    api.toast(`${plan.add.length} ajout(s), ${plan.mod.length} changement(s), ${del.size} suppression(s)${nPhotos ? `, ${nPhotos} photo(s)` : ''}${cyc && (addedP.length || del.size) ? ` · noté dans l’analyse du cycle ${cyc}` : ''}`);
     return true;
   }
 

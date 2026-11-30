@@ -626,6 +626,81 @@ App.files = (() => {
 
   // Grille (Excel, CSV) ou lignes de texte → morceaux positionnés, pour la lecture automatique par blocs
   const gridItems = rows => rows.flatMap((r, ri) => r.map((v, ci) => { const t = String(v ?? '').replace(/\s+/g, ' ').trim(); return {x: ci * 100, y: -ri * 20, w: Math.min(95, t.length * 4.5), h: 10, str: t, page: 1, bold: false}; }).filter(i => i.str));
+  /* ---------- Photos contenues dans une liste (Excel, Word, PDF) ----------
+     Chaque photo est rendue avec le texte qui l'entoure (sa ligne de tableau, le texte à droite ou en dessous) :
+     l'annuaire y retrouve le nom de la personne. Renvoie [{text, blob}]. */
+  async function photosIn(file) {
+    const name = file.name || '', out = [];
+    const relsOf = async (z, path) => { const t = await z.text(path); const m = {}; if (t) for (const r of byTag(xml(t), 'Relationship')) m[r.getAttribute('Id')] = r.getAttribute('Target'); return m; };
+    const resolve = (base, target) => { if (target.startsWith('/')) return target.slice(1); const parts = base.split('/').slice(0, -1); for (const seg of target.split('/')) { if (seg === '..') parts.pop(); else if (seg && seg !== '.') parts.push(seg); } return parts.join('/'); };
+    const blobOf = async (z, path) => { const b = await z.bytes(path); if (!b) return null; const ext = path.split('.').pop().toLowerCase(); return new Blob([b], {type: ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg'}); };
+    const embedOf = el => { const b = el.getElementsByTagNameNS('*', 'blip')[0]; return b && (b.getAttribute('r:embed') || b.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed')); };
+    if (/\.xls[xm]$/i.test(name)) {
+      const z = await unzip(await file.arrayBuffer()), sheets = await readXlsx(file);
+      const wb = xml(await z.text('xl/workbook.xml')), wrel = await relsOf(z, 'xl/_rels/workbook.xml.rels');
+      let si = 0;
+      for (const sh of byTag(wb, 'sheet')) {
+        const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+        const sp = 'xl/' + (wrel[rid] || '').replace(/^\/?xl\//, '').replace(/^\//, ''), rows = sheets[si++]?.rows || [];
+        const sx = await z.text(sp); if (!sx) continue;
+        const srel = await relsOf(z, sp.replace(/([^/]+)$/, '_rels/$1.rels'));
+        for (const d of byTag(xml(sx), 'drawing')) {
+          const dp = resolve(sp, srel[d.getAttribute('r:id') || d.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id')] || ''), dx = await z.text(dp); if (!dx) continue;
+          const drel = await relsOf(z, dp.replace(/([^/]+)$/, '_rels/$1.rels')), ddoc = xml(dx);
+          for (const a of [...ddoc.getElementsByTagNameNS('*', 'twoCellAnchor'), ...ddoc.getElementsByTagNameNS('*', 'oneCellAnchor')]) {
+            const e = embedOf(a); if (!e) continue;
+            const from = a.getElementsByTagNameNS('*', 'from')[0], r = +(from?.getElementsByTagNameNS('*', 'row')[0]?.textContent ?? -1);
+            // la ligne où commence la photo ; à défaut, la suivante (photo posée un peu au-dessus de sa ligne)
+            const blob = await blobOf(z, resolve(dp, drel[e] || '')); if (blob) out.push({text: (rows[r] || []).join(' '), alt: (rows[r + 1] || []).join(' '), blob});
+          }
+        }
+      }
+    } else if (/\.docx$/i.test(name)) {
+      const z = await unzip(await file.arrayBuffer()), rel = await relsOf(z, 'word/_rels/document.xml.rels'), doc = xml(await z.text('word/document.xml'));
+      const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main', txt = n => [...n.getElementsByTagNameNS(W, 't')].map(t => t.textContent).join(' ');
+      const seen = new Set();
+      // photo dans une case de tableau : texte de la ligne ; sinon : texte du paragraphe et des deux suivants
+      for (const blip of doc.getElementsByTagNameNS('*', 'blip')) {
+        const e = blip.getAttribute('r:embed') || blip.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed'); if (!e) continue;
+        let n = blip; while (n && n.localName !== 'tr') n = n.parentNode;
+        if (!n) { n = blip; while (n && n.localName !== 'p') n = n.parentNode; }
+        let t = '';
+        if (n?.localName === 'tr') t = txt(n);
+        else if (n) { let c = n, k = 0; while (c && k < 3) { if (c.localName === 'p') { t += ' ' + txt(c); k++; } c = c.nextSibling; } }
+        const key = e + '|' + t; if (seen.has(key)) continue; seen.add(key);
+        const blob = await blobOf(z, 'word/' + (rel[e] || '').replace(/^\/?word\//, '')); if (blob) out.push({text: t, blob});
+      }
+    } else if (/\.pdf$/i.test(name)) {
+      const pdf = await openPdf(file), OPS = (await import(new URL('lib/pdfjs/pdf.min.mjs', document.baseURI).href)).OPS;
+      for (let pn = 1; pn <= pdf.numPages; pn++) {
+        const page = await pdf.getPage(pn), ops = await page.getOperatorList(), tc = await page.getTextContent();
+        const items = tc.items.filter(i => i.str && i.str.trim()).map(i => ({x: i.transform[4], y: i.transform[5], s: i.str}));
+        const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+        let ctm = [1, 0, 0, 1, 0, 0]; const stack = [], imgs = [];
+        ops.fnArray.forEach((fn, k) => { const a = ops.argsArray[k];
+          if (fn === OPS.save) stack.push(ctm); else if (fn === OPS.restore) ctm = stack.pop() || ctm; else if (fn === OPS.transform) ctm = mul(ctm, a);
+          else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject) imgs.push({id: fn === OPS.paintImageXObject ? a[0] : null, inline: fn === OPS.paintInlineImageXObject ? a[0] : null, x: ctm[4], y: ctm[5], w: Math.abs(ctm[0]), h: Math.abs(ctm[3])}); });
+        for (const im of imgs) {
+          if (im.w < 18 || im.h < 18 || im.w > 400) continue;   // pas les logos minuscules ni les fonds de page
+          let data = im.inline; if (!data && im.id) data = await new Promise(res => { try { const v = page.objs.get(im.id, res); if (v) res(v); } catch (e) { try { page.commonObjs.get(im.id, res); } catch (e2) { res(null); } } });
+          if (!data) continue;
+          const cv = document.createElement('canvas'); cv.width = data.width; cv.height = data.height; const g = cv.getContext('2d');
+          if (data.bitmap) g.drawImage(data.bitmap, 0, 0);
+          else if (data.data) { const id = g.createImageData(data.width, data.height), src = data.data, n = data.width * data.height;
+            if (src.length === n * 4) id.data.set(src); else if (src.length === n * 3) for (let i = 0, j = 0; i < n; i++, j += 3) { id.data[i * 4] = src[j]; id.data[i * 4 + 1] = src[j + 1]; id.data[i * 4 + 2] = src[j + 2]; id.data[i * 4 + 3] = 255; }
+            else if (src.length === n) for (let i = 0; i < n; i++) { id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = src[i]; id.data[i * 4 + 3] = 255; } else continue;
+            g.putImageData(id, 0, 0); } else continue;
+          // texte à droite de la photo (même hauteur), puis juste en dessous (présentation en grille)
+          const right = items.filter(t => t.x >= im.x + im.w - 2 && t.x <= im.x + im.w + 320 && t.y >= im.y - 4 && t.y <= im.y + im.h + 4).sort((a, b) => b.y - a.y || a.x - b.x);
+          const below = items.filter(t => t.x >= im.x - 20 && t.x <= im.x + im.w + 60 && t.y < im.y && t.y >= im.y - 40).sort((a, b) => b.y - a.y || a.x - b.x);
+          const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', .9));
+          if (blob) out.push({text: [...right, ...below].map(t => t.s).join(' '), blob});
+        }
+      }
+    }
+    return out;
+  }
+
   async function readTable(file) {
     const name = file.name || '';
     if (/\.pdf$/i.test(name)) return readPdf(file);
@@ -799,5 +874,5 @@ App.files = (() => {
     return new Blob([...parts, ...central, new Uint8Array(end.buffer)], {type: 'application/zip'});
   }
 
-  return {openPdf, readTable, readXlsx, readCsv, readPdf, readLayout, readS21, docxToHtml, zip, unzip, telsIn, datesIn, _tests: {readBlocs, nameIn, telsIn, splitAdresse, pdfItems}};
+  return {photosIn, openPdf, readTable, readXlsx, readCsv, readPdf, readLayout, readS21, docxToHtml, zip, unzip, telsIn, datesIn, _tests: {readBlocs, nameIn, telsIn, splitAdresse, pdfItems}};
 })();
