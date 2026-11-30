@@ -1760,6 +1760,75 @@ App.circo = (() => {
   }
   const majToast = res => { const r = res.filter(Boolean); if (!r.length) return;
     api.toast(`Annuaire mis à jour : date de baptême de ${r.map(({p, avant}) => `${p.prenom || ''} ${(p.nom || '').toUpperCase()}`.trim() + (avant ? ` (remplace le ${avant.split('-').reverse().join('/')})` : '')).join(', ')}`); };
+  /* ---------- Bilan PDF des baptêmes d'une année de service (A4 portrait) ---------- */
+  async function baptemesPdf(an) {
+    const {PDFDocument, StandardFonts, rgb} = window.PDFLib, T = t => App.pdf.clean(String(t ?? ''));
+    const B0 = store().baptemes || [], inAn = y => B0.filter(a => a.date && anneeServ(a.date) === y).sort((a, b) => a.date.localeCompare(b.date));
+    const L = inAn(an), all = L.flatMap(a => (a.baptises || []).map(x => ({x, a}))), prevAll = inAn(an - 1).flatMap(a => (a.baptises || []).map(x => ({x, a})));
+    const doc = await PDFDocument.create(), R = await doc.embedFont(StandardFonts.Helvetica), Bd = await doc.embedFont(StandardFonts.HelveticaBold);
+    doc.setTitle(T(`Baptêmes ${anLib(an)}`));
+    const W = 595.28, H = 841.89, M = 40, hex = h => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
+    const ink = hex('#1f2328'), mute = hex('#6b7280'), blue = hex('#1f3f66'), line = hex('#d0d7de'), zebra = hex('#f3f5f8'), head = hex('#e4ebf3'), green = hex('#1a7f37'), red = hex('#c0392b');
+    let page = doc.addPage([W, H]), y = H - M;
+    const tw = (t, f, z) => f.widthOfTextAtSize(T(t), z);
+    const fit = (t, f, z, w) => { t = T(t); if (f.widthOfTextAtSize(t, z) <= w) return t; while (t.length > 1 && f.widthOfTextAtSize(t + '…', z) > w) t = t.slice(0, -1); return t + '…'; };
+    const txt = (t, x, yy, o = {}) => page.drawText(o.w ? fit(t, o.font || R, o.size || 9, o.w) : T(t), {x, y: yy, size: o.size || 9, font: o.font || R, color: o.color || ink});
+    const right = (t, xr, yy, o = {}) => txt(t, xr - tw(t, o.font || R, o.size || 9), yy, o);
+    const need = h => { if (y - h < M + 20) { page = doc.addPage([W, H]); y = H - M; } };
+    const cnt = l => ({t: l.length, f: l.filter(o => o.x.sexe === 'Frère').length, s: l.filter(o => o.x.sexe === 'Sœur').length});
+    const ages = l => l.map(o => ageOf(o.x, o.a)).filter(v => v !== null && !isNaN(v));
+    const C = cnt(all), Cp = cnt(prevAll), A = ages(all);
+    // en-tête
+    txt(`Baptêmes — année de service ${anLib(an)}`, M, y - 16, {font: Bd, size: 17, color: blue});
+    if (App.circoNom()) right(App.circoNom(), W - M, y - 14, {font: Bd, size: 10, color: blue});
+    y -= 24; page.drawLine({start: {x: M, y}, end: {x: W - M, y}, thickness: 1, color: blue}); y -= 12;
+    // chiffres clés
+    const d = (v, p) => prevAll.length ? `${v - p > 0 ? '+' : ''}${v - p} / ${anLib(an - 1)}` : '';
+    const kp = [['Baptêmes', C.t, d(C.t, Cp.t)], ['Frères', C.f, d(C.f, Cp.f)], ['Sœurs', C.s, d(C.s, Cp.s)],
+      ['Âge moyen', A.length ? `${Math.round(A.reduce((t, v) => t + v, 0) / A.length)} ans` : '—', A.length ? `de ${Math.min(...A)} à ${Math.max(...A)} ans` : '']];
+    const kw = (W - 2 * M - 3 * 8) / 4, kh = 48; y -= kh;
+    kp.forEach(([l, v, sub], i) => { const x = M + i * (kw + 8);
+      page.drawRectangle({x, y, width: kw, height: kh, color: hex('#f6f8fb'), borderColor: line, borderWidth: .6});
+      txt(l, x + 8, y + kh - 13, {size: 8, color: mute}); txt(String(v), x + 8, y + 13, {font: Bd, size: 18, color: blue});
+      if (sub) right(sub, x + kw - 6, y + 6, {size: 7, color: /^\+/.test(sub) ? green : /^-/.test(sub) ? red : mute}); });
+    y -= 16;
+    // répartition par âge
+    if (A.length) { const T4 = [['moins de 18 ans', v => v < 18], ['18 à 29 ans', v => v >= 18 && v < 30], ['30 à 49 ans', v => v >= 30 && v < 50], ['50 ans et plus', v => v >= 50]];
+      txt('Par âge : ' + T4.map(([l, f]) => `${l} : ${A.filter(f).length}`).join(' · ') + (A.length < C.t ? ` · âge non renseigné : ${C.t - A.length}` : ''), M, y, {size: 8.5, color: mute, w: W - 2 * M}); y -= 18; }
+    // tableau d'une liste de baptisés
+    const cols = [['#', 18], ['Nom', 150], ['Prénom', 110], ['Frère / sœur', 70], ['Âge', 40], ['Assemblée', 0]];
+    cols[5][1] = W - 2 * M - cols.slice(0, 5).reduce((t, c) => t + c[1], 0);
+    const table = rows => {
+      need(34); page.drawRectangle({x: M, y: y - 14, width: W - 2 * M, height: 14, color: head});
+      let x = M; for (const [l, w] of cols) { txt(l, x + 4, y - 10, {font: Bd, size: 8}); x += w; } y -= 14;
+      rows.forEach((o, i) => { need(14); if (i % 2) page.drawRectangle({x: M, y: y - 13, width: W - 2 * M, height: 13, color: zebra});
+        const ag = ageOf(o.x, o.a), v = [String(i + 1), (o.x.nom || '').toUpperCase(), o.x.prenom || '', o.x.sexe || '—', ag === null || isNaN(ag) ? '—' : `${ag} ans`, o.x.asm || '—'];
+        let xx = M; cols.forEach(([, w], j) => { txt(v[j], xx + 4, y - 9.5, {size: 8.5, font: j === 1 ? Bd : R, color: j === 0 ? mute : ink, w: w - 6}); xx += w; }); y -= 13; });
+      y -= 22; };
+    // une section par assemblée de circonscription
+    for (const a of L) { const l = (a.baptises || []).map(x => ({x, a})), c = cnt(l);
+      need(60); y -= 4; txt(`${a.type} — ${jourLong(a.date)}${a.lieu ? ' · ' + a.lieu : ''}`, M, y - 2, {font: Bd, size: 11, color: blue, w: W - 2 * M - 150});
+      right(`${c.t} baptême${c.t > 1 ? 's' : ''} · ${c.f} F · ${c.s} S`, W - M, y - 2, {size: 9, color: mute}); y -= 8;
+      txt(AC_TYPES[a.type] || '', M, y - 6, {size: 7.5, color: mute}); y -= 12;
+      if (l.length) table(l); else { txt('Aucun baptisé saisi.', M, y - 8, {size: 8.5, color: mute}); y -= 22; } }
+    if (!L.length) { txt('Aucune assemblée de circonscription enregistrée pour cette année de service.', M, y - 8, {color: mute}); y -= 24; }
+    // par assemblée locale
+    if (all.length) { need(50); y -= 4; txt('Par assemblée', M, y - 2, {font: Bd, size: 11, color: blue}); y -= 10;
+      const PA = {}; for (const o of all) (PA[o.x.asm || '—'] ??= []).push(o);
+      const cw = [130, 52, 44, 44], nw = W - 2 * M - cw.reduce((t, v) => t + v, 0);
+      page.drawRectangle({x: M, y: y - 14, width: W - 2 * M, height: 14, color: head});
+      [['Assemblée', M + 4, 0], ['Baptêmes', M + cw[0] + cw[1] - 4, 1], ['Frères', M + cw[0] + cw[1] + cw[2] - 4, 1], ['Sœurs', M + cw[0] + cw[1] + cw[2] + cw[3] - 4, 1], ['Noms', M + cw[0] + cw[1] + cw[2] + cw[3] + 6, 0]]
+        .forEach(([l, x, r]) => r ? right(l, x, y - 10, {font: Bd, size: 8}) : txt(l, x, y - 10, {font: Bd, size: 8})); y -= 14;
+      Object.keys(PA).sort((a, b) => a.localeCompare(b, 'fr')).forEach((k, i) => { const c = cnt(PA[k]); need(14); if (i % 2) page.drawRectangle({x: M, y: y - 13, width: W - 2 * M, height: 13, color: zebra});
+        txt(k, M + 4, y - 9.5, {font: Bd, size: 8.5, w: cw[0] - 8}); right(String(c.t), M + cw[0] + cw[1] - 4, y - 9.5, {size: 8.5}); right(String(c.f), M + cw[0] + cw[1] + cw[2] - 4, y - 9.5, {size: 8.5}); right(String(c.s), M + cw[0] + cw[1] + cw[2] + cw[3] - 4, y - 9.5, {size: 8.5});
+        txt(PA[k].map(o => `${(o.x.nom || '').toUpperCase()} ${o.x.prenom || ''}`.trim()).join(', '), M + cw[0] + cw[1] + cw[2] + cw[3] + 6, y - 9.5, {size: 7.5, color: mute, w: nw - 8}); y -= 13; });
+      page.drawLine({start: {x: M, y}, end: {x: W - M, y}, thickness: .8, color: blue});
+      txt('Total', M + 4, y - 10, {font: Bd, size: 8.5}); right(String(C.t), M + cw[0] + cw[1] - 4, y - 10, {font: Bd, size: 8.5}); right(String(C.f), M + cw[0] + cw[1] + cw[2] - 4, y - 10, {font: Bd, size: 8.5}); right(String(C.s), M + cw[0] + cw[1] + cw[2] + cw[3] - 4, y - 10, {font: Bd, size: 8.5}); y -= 20; }
+    const pages = doc.getPages();
+    pages.forEach((pg, i) => pg.drawText(T(`Mon Bureau${App.circoPied()} · baptêmes ${anLib(an)} · page ${i + 1}/${pages.length} · imprimé le ${api.dateLongue()}`), {x: M, y: 20, size: 7, font: R, color: mute}));
+    return doc.save();
+  }
+
   function baptemesView(el, state) {
     const S = store(), B = S.baptemes ??= [], asms = S.assemblees.filter(a => !isGroup(a));
     { const res = B.flatMap(a => (a.baptises || []).map(x => baptAnnuaire(x, a))); if (res.some(Boolean)) { api.save(); majToast(res); } }
@@ -1782,7 +1851,7 @@ App.circo = (() => {
     el.innerHTML = `${header('baptemes')}
       <div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center">
         <select id="bAn" style="width:auto;font-weight:600">${ans.map(y => `<option value="${y}" ${y === an ? 'selected' : ''}>Année de service ${anLib(y)}</option>`).join('')}</select>
-        <button class="btn primary" id="bNew">+ Assemblée de circonscription</button>
+        <button class="btn primary" id="bNew">+ Assemblée de circonscription</button><button class="btn" id="bPdf" title="Bilan des baptêmes de l’année de service affichée">Bilan PDF de l’année</button>
         <span class="small muted">AC-RC : avec le responsable de circonscription · AC-RF : avec le représentant de la filiale · l’ordre peut changer d’une année à l’autre</span></div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px">
         ${box(`Baptêmes ${anLib(an)}`, T.t, fs(T) + (ageSub ? '<br>' + ageSub : ''))}
@@ -1831,6 +1900,7 @@ App.circo = (() => {
     };
     api.$('#bAn', el).onchange = e => { state.an = +e.target.value; redraw(); };
     api.$('#bNew', el).onclick = () => edit(null);
+    api.$('#bPdf', el).onclick = async () => { try { api.download(App.pdf.fileName(`Baptêmes ${anLib(an)}`) + '.pdf', await baptemesPdf(an), 'application/pdf'); } catch (e) { console.error(e); api.toast('PDF impossible : ' + e.message, 'error'); } };
     for (const card of api.$$('[data-ac]', el)) {
       const a = B.find(x => x.id === card.dataset.ac); a.baptises ??= [];
       api.$('[data-edit]', card).onclick = () => edit(a);
