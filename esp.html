@@ -8,7 +8,7 @@
 <style>
   :root { --c: #1f4e79; --line: #d5dbe3; }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 16px/1.45 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #f3f5f8; color: #1d2330; }
+  body { margin: 0; font: 17px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #f3f5f8; color: #1d2330; }
   main { max-width: 620px; margin: 0 auto; padding: 18px 16px 40px; }
   h1 { font-size: 1.3rem; color: var(--c); margin: 6px 0 4px; }
   .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 14px 0; }
@@ -32,7 +32,7 @@
   <h1>École pour le service de pionnier</h1>
   <div id="info" class="muted"></div>
   <form id="f" class="card" novalidate>
-    <p class="muted" style="margin-top:0">Merci de compléter ces informations : elles servent uniquement à organiser les cours. Rien n’est enregistré sur ce site ; vos réponses partent par mail vers le responsable de l’école lorsque vous appuyez sur « Envoyer ».</p>
+    <p class="muted" style="margin-top:0" id="intro"></p>
     <label class="f"><span>Nom et prénom</span><input type="text" id="nom" autocomplete="name" required></label>
     <div class="f opts" id="presence"><label class="f" style="margin-bottom:0"><span>Serez-vous présent(e) ?</span></label>
       <label><input type="radio" name="presence" value="Oui, je serai présent(e)"> Oui, je serai présent(e)</label>
@@ -42,9 +42,13 @@
     <div id="extra"></div>
     <label class="f"><span>Autres informations utiles pour l’organisation (facultatif)</span><textarea id="remarques"></textarea></label>
     <p id="msg" class="err"></p>
-    <button type="submit" class="p">Envoyer par mail</button>
+    <button type="submit" class="p" id="go">Envoyer par mail</button>
     <button type="button" class="s" id="copy">Copier mes réponses</button>
   </form>
+  <div id="saved" class="card ok" hidden>
+    <strong style="font-size:1.15rem">Merci ! Vos réponses sont enregistrées.</strong>
+    <p class="muted">Vous n’avez rien d’autre à faire. Si vous voulez corriger une réponse, remplissez simplement le formulaire une nouvelle fois : la dernière réponse compte.</p>
+  </div>
   <div id="done" class="card ok" hidden>
     <strong>Votre messagerie s’est ouverte avec vos réponses.</strong>
     <p class="muted">Il reste à appuyer sur « Envoyer » dans le mail. Si rien ne s’est ouvert, copiez le texte ci-dessous et envoyez-le à <span id="to"></span>.</p>
@@ -81,12 +85,28 @@ function texte() {
   L.push(`Remarques : ${$('#remarques').value.trim().replace(/\n+/g, ' / ')}`);
   return L.join('\n');
 }
+const W = /^https:\/\/script\.google(usercontent)?\.com\//.test(g('w')) ? g('w') : '';
+$('#intro').textContent = W ? 'Merci de compléter ces informations : elles servent uniquement à organiser les cours. Appuyez ensuite sur « Enregistrer mes réponses » : c’est tout.'
+  : 'Merci de compléter ces informations : elles servent uniquement à organiser les cours. Rien n’est enregistré sur ce site ; vos réponses partent par mail vers le responsable de l’école lorsque vous appuyez sur « Envoyer ».';
+if (W) { $('#go').textContent = 'Enregistrer mes réponses'; $('#copy').hidden = true; }
+function donnees() {
+  const val = k => { const r = document.querySelector(`input[data-q="${k}"]:checked`) || document.querySelector(`input[type=text][data-q="${k}"]`); return r ? r.value.trim() : ''; };
+  return {ref: g('r'), nom: $('#nom').value.trim(), classe: g('c'), presence: (document.querySelector('input[name=presence]:checked') || {}).value || '', portable: $('#portable').value.trim(), mail: $('#mail').value.trim(),
+    manuel: val('m'), repas: val('r'), regime: val('g'), hebergement: val('h'), transport: val('c'), remarques: $('#remarques').value.trim()};
+}
 const copier = async () => { try { await navigator.clipboard.writeText(texte()); alert('Réponses copiées : collez-les dans un mail.'); } catch (e) { $('#txt').textContent = texte(); $('#done').hidden = false; } };
 $('#copy').onclick = copier; $('#copy2').onclick = copier;
 $('#f').onsubmit = e => {
   e.preventDefault();
   if (!$('#nom').value.trim() || !document.querySelector('input[name=presence]:checked')) { $('#msg').textContent = 'Indiquez votre nom et si vous serez présent(e).'; return; }
   $('#msg').textContent = '';
+  if (W) {
+    $('#go').disabled = true; $('#go').textContent = 'Enregistrement…';
+    fetch(W, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(donnees())})
+      .then(() => { $('#f').hidden = true; $('#saved').hidden = false; scrollTo(0, 0); })
+      .catch(() => { $('#go').disabled = false; $('#go').textContent = 'Réessayer'; $('#msg').textContent = 'L’enregistrement n’a pas abouti (connexion internet ?). Réessayez dans un instant.'; $('#copy').hidden = false; });
+    return;
+  }
   const t = texte(), to = g('m');
   $('#txt').textContent = t; $('#to').textContent = to || 'votre responsable de l’école'; $('#done').hidden = false;
   if (to) location.href = `mailto:${encodeURIComponent(to).replace(/%40/g, '@')}?subject=${encodeURIComponent(`Réponse — ${titre} — ${$('#nom').value.trim()}`)}&body=${encodeURIComponent(t)}`;

@@ -48,7 +48,7 @@ puis l'ajouter dans `index.html` et dans la liste `FILES` de `sw.js`. Le skill a
 
 ## Formulaire de l’École des pionniers
 
-`esp.html` est une page publique sans aucune donnée : les informations de la classe arrivent dans l’adresse (après `#`, jamais envoyées au serveur) et les réponses de l’élève partent par mail vers l’adresse indiquée dans le lien. Rien n’est enregistré en ligne.
+`esp.html` est une page publique sans aucune donnée : les informations de la classe arrivent dans l’adresse (après `#`, jamais envoyées au serveur) et les réponses de l’élève partent soit par mail vers l’adresse indiquée dans le lien, soit vers le script Google Apps Script que l’utilisateur a installé dans sa propre feuille Google Sheets (l’application le lui fournit). Rien n’est enregistré sur GitHub.
 
 ## Licences
 

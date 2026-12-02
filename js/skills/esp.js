@@ -218,7 +218,8 @@ App.esp = (() => {
     q.set('e', `École des pionniers ${E.annee || ''}`.trim()); if (C.code) q.set('c', C.code);
     if (C.debut) q.set('d', ymd(C.debut)); if (C.fin) q.set('f', ymd(C.fin));
     if (C.salle) q.set('s', title(lieuTxt(C)).replace(/^Salle Du Royaume De/, 'Salle du Royaume de')); if (C.adresse) q.set('a', C.adresse);
-    if (E.limite) q.set('l', ymd(E.limite)); if (reponseMail(E)) q.set('m', reponseMail(E));
+    if (E.limite) q.set('l', ymd(E.limite));
+    if (E.lienMode === 'sheet' && E.webApp) q.set('w', E.webApp.trim()); else if (reponseMail(E)) q.set('m', reponseMail(E));
     q.set('n', nomOf(p)); q.set('r', p.ident || p.id); q.set('q', E.questions ?? 'mrghc');
     return `${formBase()}#${q.toString()}`;
   }
@@ -244,7 +245,7 @@ App.esp = (() => {
     if (!url) src = src.replace(para('esp_qr'), '').replace(para('esp_lien'), '');
     else {
       src = src.replace(para('esp_lien'), (m, at, a, b) => `<p${at}>${a}<span style="font-size:8pt;color:#1f4e79">{{esp_lien}}</span>${b}</p>`);
-      let qr = ''; try { qr = App.qr.png(url, {module: 6, marge: 2}); } catch (e) { console.warn(e); }
+      let qr = ''; try { qr = App.qr.png(url, {module: 6, marge: 2, niveau: 'L'}); } catch (e) { console.warn(e); }
       src = src.replace(para('esp_qr'), qr ? `<p style="text-align:center"><img src="${qr}" style="width:100pt"></p>` : '');
     }
     const prs = person(p) || {}, vals = App.fields.values({person: {...prs, prenom: p.prenom, nom: p.nom, assemblee: p.asm, civilite: soeur(p) ? 'Sœur' : 'Frère'}, esp: {E, p}});
@@ -329,13 +330,61 @@ App.esp = (() => {
       const r = {};
       for (const line of b.split(/\r?\n/)) { const m = /^[ \t>]*([^:\n]{2,30}?)\s*:\s*(.*)$/.exec(line); if (!m) continue; const k = CLES[N(m[1])]; if (k && !(k in r)) r[k] = m[2].trim(); }
       if (!r.ref && !r.nom) continue;
-      const p = E.eleves.find(x => r.ref && r.ref !== '-' && (x.ident === r.ref || x.id === r.ref)) || E.eleves.find(x => r.nom && (N(nomOf(x)) === N(r.nom) || N(`${x.nom} ${x.prenom}`) === N(r.nom) || N(`${x.civ} ${nomOf(x)}`) === N(r.nom)));
-      if (!p) { inconnus.push(r.nom || r.ref); continue; }
-      p.rep = {...r, recu: new Date().toISOString().slice(0, 10)};
-      if (r.portable) p.tel = r.portable; if (r.mail) p.mail = r.mail;
+      if (!appliquer(E, r)) { inconnus.push(r.nom || r.ref); continue; }
       ok++;
     }
     return {ok, inconnus};
+  }
+  /* ---------- Réponses enregistrées dans une feuille Google Sheets (script Apps Script installé par l'utilisateur) ----------
+     Le formulaire envoie les réponses au script ; le script les ajoute à la feuille « Réponses ESP ».
+     L'application relit la feuille avec une clé secrète connue d'elle seule (la clé n'est jamais dans le lien des élèves). */
+  const cleWeb = E => (E.cleWeb ??= Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''));
+  const script = E => `// Mon Bureau — réponses du formulaire de l'École des pionniers
+// Installé dans votre feuille Google Sheets (Extensions > Apps Script). Les réponses sont ajoutées à l'onglet « Réponses ESP ».
+const CLE = '${cleWeb(E)}';   // clé de lecture : seule votre application Mon Bureau la connaît
+const COLONNES = ['Reçu le', 'Réf', 'Nom', 'Classe', 'Présence', 'Portable', 'Mail', 'Manuel', 'Repas', 'Contraintes repas', 'Hébergement', 'Transport', 'Remarques'];
+const CHAMPS = ['ref', 'nom', 'classe', 'presence', 'portable', 'mail', 'manuel', 'repas', 'regime', 'hebergement', 'transport', 'remarques'];
+
+function feuille() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const f = ss.getSheetByName('Réponses ESP') || ss.insertSheet('Réponses ESP');
+  if (f.getLastRow() === 0) f.appendRow(COLONNES);
+  return f;
+}
+function doPost(e) {
+  const d = JSON.parse(e.postData.contents || '{}');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try { feuille().appendRow([new Date()].concat(CHAMPS.map(k => String(d[k] || '').slice(0, 500)))); } finally { lock.releaseLock(); }
+  return ContentService.createTextOutput('ok');
+}
+function doGet(e) {
+  if (!e.parameter || e.parameter.cle !== CLE) return ContentService.createTextOutput(JSON.stringify({erreur: 'clé'})).setMimeType(ContentService.MimeType.JSON);
+  const v = feuille().getDataRange().getDisplayValues();
+  return ContentService.createTextOutput(JSON.stringify({lignes: v})).setMimeType(ContentService.MimeType.JSON);
+}
+`;
+  // une réponse (objet) rattachée à son élève ; la plus récente l'emporte
+  function appliquer(E, r, recu) {
+    const p = E.eleves.find(x => r.ref && r.ref !== '-' && (x.ident === r.ref || x.id === r.ref)) || E.eleves.find(x => r.nom && (N(nomOf(x)) === N(r.nom) || N(`${x.nom} ${x.prenom}`) === N(r.nom) || N(`${x.civ} ${nomOf(x)}`) === N(r.nom)));
+    if (!p) return null;
+    p.rep = {...r, recu: recu || new Date().toISOString().slice(0, 10)};
+    if (r.portable) p.tel = r.portable; if (r.mail) p.mail = r.mail;
+    return p;
+  }
+  async function recupererSheet(E) {
+    if (!E.webApp) throw new Error('adresse du script manquante');
+    const r = await fetch(`${E.webApp.trim()}?cle=${encodeURIComponent(cleWeb(E))}`); if (!r.ok) throw new Error(`réponse ${r.status}`);
+    const j = await r.json(); if (j.erreur) throw new Error('clé refusée : réinstallez le script affiché par l’application');
+    const [H, ...rows] = j.lignes || [], col = Object.fromEntries((H || []).map((h, i) => [N(h), i]));
+    const K = {ref: 'ref', nom: 'nom', classe: 'classe', presence: 'presence', portable: 'portable', mail: 'mail', manuel: 'manuel', repas: 'repas', regime: 'contraintes repas', hebergement: 'hebergement', transport: 'transport', remarques: 'remarques'};
+    let ok = 0; const inconnus = [], vus = new Set();
+    for (const row of rows) {
+      const o = Object.fromEntries(Object.entries(K).map(([k, h]) => [k, String(row[col[h]] ?? '').trim()]));
+      const recu = (/(\d{2})\/(\d{2})\/(\d{4})/.exec(row[col['recu le']] || '') || []).slice(1).reverse().join('-') || undefined;
+      const p = appliquer(E, o, recu); if (p) { if (!vus.has(p.id)) ok++; vus.add(p.id); } else if (o.nom || o.ref) inconnus.push(o.nom || o.ref);
+    }
+    E.webLu = new Date().toISOString();
+    return {ok, n: rows.length, inconnus: [...new Set(inconnus)]};
   }
   const presence = p => !p.rep ? '' : /^non/i.test(p.rep.presence || '') ? 'non' : /^oui/i.test(p.rep.presence || '') ? 'oui' : '?';
 
@@ -372,7 +421,7 @@ App.esp = (() => {
     return doc.save();
   }
   return {store, MAX, N, isoFr, longDate, court, datesTxt, title, nomOf, soeur, lieuTxt, classeOf, actifs, libC, formateursTxt, tel, mail, asmCanon, splitNom, sameNom, estFormateur,
-    parsePdf, parseXlsx, repartir, situer, aSituer, geoPret, lieuEleve, lieuClasse, lieuSalleAsm, coord, km, kmEleve, centre, QUESTIONS, reponseMail, formBase, lien, values, modele, lettreBytes, lettreNom, importLettre, editLettre, lireReponses, presence, classesPdf, masqueToHtml};
+    parsePdf, parseXlsx, repartir, situer, aSituer, geoPret, lieuEleve, lieuClasse, lieuSalleAsm, coord, km, kmEleve, centre, QUESTIONS, reponseMail, formBase, lien, values, modele, lettreBytes, lettreNom, importLettre, editLettre, lireReponses, presence, script, cleWeb, recupererSheet, classesPdf, masqueToHtml};
 })();
 
 App.registerSkill({
@@ -503,10 +552,13 @@ App.registerSkill({
             <select id="sPres" style="width:auto">${Object.entries(App.reunionPP.PRESENTATIONS).map(([k, v]) => `<option value="${k}" ${k === (E.presentation || 'sobre') ? 'selected' : ''}>Présentation : ${api.esc(v.label || k)}</option>`).join('')}</select></div>
           <label class="field" style="margin:0"><span>Date limite de réponse</span><input type="date" id="sLim" value="${E.limite || ''}" style="width:auto"></label>
           <div class="field" style="margin:0"><span>Lien vers le formulaire d’organisation</span>
-            <label class="row small"><input type="radio" name="sLm" value="monbureau" ${E.lienMode !== 'perso' ? 'checked' : ''}> Formulaire Mon Bureau : les réponses vous arrivent par mail (rien n’est enregistré en ligne)</label>
+            <label class="row small"><input type="radio" name="sLm" value="sheet" ${E.lienMode === 'sheet' ? 'checked' : ''}> Formulaire Mon Bureau, réponses enregistrées dans votre Google Sheets : l’élève appuie sur « Enregistrer », sans mail <span class="pill">conseillé</span></label>
+            <label class="row small"><input type="radio" name="sLm" value="monbureau" ${!E.lienMode || E.lienMode === 'monbureau' ? 'checked' : ''}> Formulaire Mon Bureau, réponses envoyées par mail par l’élève</label>
             <label class="row small"><input type="radio" name="sLm" value="perso" ${E.lienMode === 'perso' ? 'checked' : ''}> Mon propre formulaire (Google Forms, Microsoft Forms…)</label></div>
           ${E.lienMode === 'perso' ? `<label class="field" style="margin:0"><span>Adresse du formulaire</span><input type="url" id="sLp" value="${api.esc(E.lienPerso || '')}" placeholder="https://…"></label>`
-            : `<label class="field" style="margin:0"><span>Mail qui reçoit les réponses</span><input type="email" id="sMail" value="${api.esc(E.mail || '')}" placeholder="${api.esc(api.data.settings.profil?.email || 'votre adresse')}"></label>
+            : `${E.lienMode === 'sheet' ? `<div class="stack" style="gap:6px"><label class="field" style="margin:0"><span>Adresse de l’application web (Apps Script)</span><input type="url" id="sWeb" value="${api.esc(E.webApp || '')}" placeholder="https://script.google.com/macros/s/…/exec"></label>
+                <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="sScript">${E.webApp ? 'Revoir l’installation' : 'Installer (une seule fois)…'}</button>${E.webApp ? '<button class="btn" id="sTest">Tester l’enregistrement</button>' : ''}</div></div>`
+              : `<label class="field" style="margin:0"><span>Mail qui reçoit les réponses</span><input type="email" id="sMail" value="${api.esc(E.mail || '')}" placeholder="${api.esc(api.data.settings.profil?.email || 'votre adresse')}"></label>`}
               <div class="small"><span class="muted">Questions posées en plus de la présence, du portable et du mail :</span>
                 ${Object.entries(X.QUESTIONS).map(([k, l]) => `<label class="row small"><input type="checkbox" data-qq="${k}" ${(E.questions ?? 'mrghc').includes(k) ? 'checked' : ''}> ${api.esc(l)}</label>`).join('')}</div>
               ${local ? '<div class="notice warn small" style="margin:0">L’application n’est pas ouverte depuis son adresse en ligne (GitHub Pages) : le lien des invitations ne fonctionnera pas pour les élèves. Produisez les invitations depuis l’application en ligne.</div>' : ''}`}
@@ -515,8 +567,9 @@ App.registerSkill({
           <p class="small muted" style="margin:0">Aucun mail n’est envoyé par l’application : vous remettez ou envoyez vous-même les invitations (par exemple aux CCA, triées par assemblée).</p></div>
         <div class="card stack"><strong>Réponses (${rep}/${A.length})</strong>
           <div class="small">${oui} présent${oui > 1 ? 's' : ''} confirmé${oui > 1 ? 's' : ''} · ${non} absent${non > 1 ? 's' : ''} · ${A.length - rep} sans réponse</div>
-          <p class="small muted" style="margin:0">Collez ici le texte des mails reçus (un ou plusieurs à la fois) : chaque réponse est rattachée à l’élève grâce à sa référence, et son portable et son mail sont mis à jour.</p>
-          <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn primary" id="sColle">Coller des réponses…</button><button class="btn" id="sList" ${E.classes.length ? '' : 'disabled'}>Listes des classes (PDF)</button></div></div></div>`;
+          ${E.lienMode === 'sheet' ? `<p class="small muted" style="margin:0">Les réponses s’enregistrent dans votre feuille Google Sheets (onglet « Réponses ESP »). « Récupérer » les reporte ici : chaque réponse est rattachée à l’élève, son portable et son mail sont mis à jour.${E.webLu ? ` Dernière récupération : ${new Date(E.webLu).toLocaleString('fr-FR', {dateStyle: 'short', timeStyle: 'short'})}.` : ''}</p>`
+            : '<p class="small muted" style="margin:0">Collez ici le texte des mails reçus (un ou plusieurs à la fois) : chaque réponse est rattachée à l’élève grâce à sa référence, et son portable et son mail sont mis à jour.</p>'}
+          <div class="row" style="gap:6px;flex-wrap:wrap">${E.lienMode === 'sheet' ? `<button class="btn primary" id="sGet" ${E.webApp ? '' : 'disabled'}>↻ Récupérer les réponses</button><button class="btn" id="sColle">Coller des réponses…</button>` : '<button class="btn primary" id="sColle">Coller des réponses…</button>'}<button class="btn" id="sList" ${E.classes.length ? '' : 'disabled'}>Listes des classes (PDF)</button></div></div></div>`;
 
     // ---- école ----
     api.$('#sSel', el).onchange = e => { st.id = e.target.value; draw(); };
@@ -592,12 +645,43 @@ App.registerSkill({
     el.querySelectorAll('[name=sLm]').forEach(r => r.onchange = () => { E.lienMode = r.value; save(); draw(); });
     api.$('#sLp', el)?.addEventListener('change', e => { E.lienPerso = e.target.value.trim(); save(); });
     api.$('#sMail', el)?.addEventListener('change', e => { E.mail = e.target.value.trim(); save(); });
+    api.$('#sWeb', el)?.addEventListener('change', e => { const v = e.target.value.trim();
+      if (v && !/^https:\/\/script\.google(usercontent)?\.com\/.+\/exec$/.test(v)) api.toast('L’adresse doit commencer par https://script.google.com/macros/s/ et finir par /exec', 'error');
+      E.webApp = v; save(); draw(); });
+    api.$('#sScript', el)?.addEventListener('click', async () => {
+      await api.modal({title: 'Enregistrer les réponses dans Google Sheets', wide: true, body: `<div class="stack small">
+        <p style="margin:0">À faire une seule fois (le même script sert les années suivantes) :</p>
+        <ol style="margin:0;padding-left:20px;line-height:1.6">
+          <li>Ouvrez Google Sheets et créez une feuille, par exemple « École des pionniers — réponses ».</li>
+          <li>Menu <b>Extensions › Apps Script</b>. Effacez le contenu affiché, puis collez le script ci-dessous (bouton « Copier le script ») et cliquez sur 💾 <b>Enregistrer</b>.</li>
+          <li>Cliquez sur <b>Déployer › Nouveau déploiement</b>, roue dentée › <b>Application Web</b>. Exécuter en tant que : <b>Moi</b> ; Qui a accès : <b>Tout le monde</b>. Cliquez sur <b>Déployer</b> et acceptez les autorisations demandées par Google (c’est votre propre script).</li>
+          <li>Copiez l’<b>URL de l’application Web</b> (elle finit par /exec) et collez-la dans Mon Bureau, champ « Adresse de l’application web ».</li>
+          <li>Cliquez sur « Tester l’enregistrement » : une ligne de test doit apparaître dans l’onglet « Réponses ESP » de votre feuille (vous pouvez l’effacer).</li></ol>
+        <textarea id="scT" readonly style="width:100%;min-height:220px;font-family:monospace;font-size:12px">${api.esc(X.script(E))}</textarea>
+        <p class="muted" style="margin:0">Les réponses restent dans votre compte Google : les élèves peuvent seulement ajouter une ligne, ils ne voient pas les réponses des autres. La clé de lecture du script n’est connue que de votre application ; elle n’est pas dans le lien des invitations.</p></div>`,
+        actions: [{label: 'Copier le script', onClick: b => { const t = api.$('#scT', b); t.select(); try { document.execCommand('copy'); } catch (e) { /* rien */ } navigator.clipboard?.writeText(t.value).catch(() => {}); api.toast('Script copié : collez-le dans Apps Script'); return false; }}, {label: 'Fermer', kind: 'primary', value: true}]});
+      save();
+    });
+    api.$('#sTest', el)?.addEventListener('click', async () => {
+      try { await fetch(E.webApp, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test', remarques: 'ligne de test, vous pouvez l’effacer'})});
+        const r = await fetch(`${E.webApp}?cle=${encodeURIComponent(X.cleWeb(E))}`), j = await r.json();
+        if (j.erreur) return api.toast('Le script répond mais la clé ne correspond pas : recopiez le script affiché par « Revoir l’installation », puis Déployer › Gérer les déploiements › modifier › Nouvelle version.', 'error');
+        api.toast((j.lignes || []).some(l => l[1] === 'TEST') ? 'Tout fonctionne : la ligne de test est dans votre feuille « Réponses ESP ».' : 'Le script répond, mais la ligne de test n’apparaît pas encore : réessayez dans un instant.');
+      } catch (err) { api.toast('Le script ne répond pas : vérifiez l’adresse et « Qui a accès : Tout le monde ». (' + err.message + ')', 'error'); }
+    });
+    api.$('#sGet', el)?.addEventListener('click', async () => {
+      try { const r = await X.recupererSheet(E); save(); draw();
+        api.toast(`${r.ok} élève${r.ok > 1 ? 's' : ''} avec une réponse (${r.n} ligne${r.n > 1 ? 's' : ''} dans la feuille)`);
+        const inc = r.inconnus.filter(x => x !== 'TEST' && !/^Essai Mon Bureau$/.test(x)); if (inc.length) api.toast(`Élève introuvable : ${inc.join(', ')}`, 'error'); }
+      catch (err) { api.toast('Récupération impossible : ' + err.message, 'error'); }
+    });
     el.querySelectorAll('[data-qq]').forEach(c => c.onchange = () => { E.questions = [...el.querySelectorAll('[data-qq]')].filter(x => x.checked).map(x => x.dataset.qq).join(''); save(); });
     const avecClasse = () => A.filter(p => X.classeOf(E, p)).sort((a, b) => E.classes.indexOf(X.classeOf(E, a)) - E.classes.indexOf(X.classeOf(E, b)) || String(a.asm).localeCompare(String(b.asm), 'fr') || a.nom.localeCompare(b.nom, 'fr'));
     const verifier = async () => { const manque = [];
       for (const C of E.classes.filter(c => A.some(p => p.classe === c.id))) { if (!C.debut) manque.push(`dates de ${C.code}`); if (!C.salle) manque.push(`salle de ${C.code}`); if ((C.formateurs || []).filter(Boolean).length < 2) manque.push(`2e formateur de ${C.code}`); }
       if (!E.limite) manque.push('date limite de réponse');
-      if (E.lienMode !== 'perso' && !X.reponseMail(E)) manque.push('mail qui reçoit les réponses');
+      if (E.lienMode === 'monbureau' && !X.reponseMail(E)) manque.push('mail qui reçoit les réponses');
+      if (E.lienMode === 'sheet' && !E.webApp) manque.push('adresse de l’application web Google (installation)');
       if (E.lienMode === 'perso' && !E.lienPerso) manque.push('adresse de votre formulaire');
       return !manque.length || api.confirm(`Il manque : ${manque.join(', ')}. Produire quand même les invitations ?`); };
     api.$('#sPrev', el)?.addEventListener('click', async () => { const p = avecClasse()[0]; try { api.download('Aperçu - ' + X.lettreNom(E, p), new Blob([await X.lettreBytes(E, p)], {type: 'application/pdf'})); } catch (err) { console.error(err); api.toast('Erreur PDF : ' + err.message, 'error'); } });

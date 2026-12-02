@@ -2,8 +2,10 @@
 /* Mon Bureau — générateur de QR codes (mode octets, correction M, versions 1 à 25), sans dépendance.
    App.qr.matrix(texte) → tableau de lignes de booléens ; App.qr.png(texte, {module, marge}) → image data:image/png. */
 App.qr = (() => {
-  const ECC = [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28];   // niveau M
-  const BLK = [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21];
+  const TAB = {   // octets de correction par bloc, nombre de blocs (versions 1 à 25) ; bits de format
+    M: {ecc: [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28], blk: [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21], fb: 0},
+    L: {ecc: [-1, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26], blk: [-1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12], fb: 1}};
+  let ECC, BLK;
   const rawModules = v => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; } return r; };
   const dataCw = v => Math.floor(rawModules(v) / 8) - ECC[v] * BLK[v];
   const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z & 255; };
@@ -14,7 +16,8 @@ App.qr = (() => {
   const alignPos = v => { if (v === 1) return []; const n = Math.floor(v / 7) + 2, size = v * 4 + 17, step = Math.ceil((v * 4 + 4) / (n * 2 - 2)) * 2, out = [6];
     for (let i = 0, pos = size - 7; i < n - 1; i++, pos -= step) out.splice(1, 0, pos); return out; };
 
-  function matrix(text) {
+  function matrix(text, niveau = 'M') {
+    const T = TAB[niveau] || TAB.M; ECC = T.ecc; BLK = T.blk;
     const bytes = [...new TextEncoder().encode(String(text))];
     let v = 1; for (; v < ECC.length; v++) if (4 + (v < 10 ? 8 : 16) + bytes.length * 8 <= dataCw(v) * 8) break;
     if (v >= ECC.length) throw new Error('Texte trop long pour un QR code');
@@ -37,7 +40,7 @@ App.qr = (() => {
     const ap = alignPos(v), last = ap.length - 1;
     ap.forEach((ax, i) => ap.forEach((ay, j) => { if ((i === 0 && j === 0) || (i === 0 && j === last) || (i === last && j === 0)) return;
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1); }));
-    const format = mask => { const d = (0 << 3) | mask; let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537); const b = ((d << 10) | r) ^ 0x5412, g = i => ((b >>> i) & 1) === 1;
+    const format = mask => { const d = (T.fb << 3) | mask; let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537); const b = ((d << 10) | r) ^ 0x5412, g = i => ((b >>> i) & 1) === 1;
       for (let i = 0; i <= 5; i++) set(8, i, g(i)); set(8, 7, g(6)); set(8, 8, g(7)); set(7, 8, g(8)); for (let i = 9; i < 15; i++) set(14 - i, 8, g(i));
       for (let i = 0; i < 8; i++) set(size - 1 - i, 8, g(i)); for (let i = 8; i < 15; i++) set(8, size - 15 + i, g(i)); set(8, size - 8, true); };
     format(0);
@@ -63,8 +66,8 @@ App.qr = (() => {
     apply(best); format(best);
     return M;
   }
-  function png(text, {module = 6, marge = 4} = {}) {
-    const M = matrix(text), n = M.length, c = document.createElement('canvas'); c.width = c.height = (n + marge * 2) * module;
+  function png(text, {module = 6, marge = 4, niveau = 'M'} = {}) {
+    const M = matrix(text, niveau), n = M.length, c = document.createElement('canvas'); c.width = c.height = (n + marge * 2) * module;
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
     M.forEach((row, y) => row.forEach((d, x) => { if (d) g.fillRect((x + marge) * module, (y + marge) * module, module, module); }));
     return c.toDataURL('image/png');
