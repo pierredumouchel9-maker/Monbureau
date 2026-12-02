@@ -510,7 +510,7 @@ App.registerSkill({
     // jours de formation EMR : dates des sessions du module École du ministère du Royaume tombant dans la semaine
     function joursEMR(r, w) {
       const t = api.norm(r.libelle), want = /\brc\b|responsables? de circonscription/.test(t) ? 'rc' : /assistant/.test(t) ? 'assistants' : /ancien/.test(t) ? 'anciens' : '';
-      const ds = (api.data.modules?.emr?.ecoles || []).flatMap(e => e.sessions || []).filter(x => (x.date || x.date2) && (!want || x.pub === want)).flatMap(x => [x.date, x.date2].filter(Boolean).map(D)).filter(d => d >= add(w.s, -1) && d <= w.e);
+      const ds = (api.data.modules?.emr?.ecoles || []).flatMap(e => e.sessions || []).filter(x => x.date && (!want || x.pub === want)).map(x => D(x.date)).filter(d => d >= add(w.s, -1) && d <= w.e);
       return [...new Map(ds.map(d => [iso(d), d])).values()].sort((a, b) => a - b);
     }
     function joursPrecis(r, w) {
