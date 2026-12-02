@@ -602,12 +602,12 @@ App.registerSkill({
             <option value="sans" ${st.f === 'sans' ? 'selected' : ''}>Sans classe (${sansC.length})</option><option value="attente" ${st.f === 'attente' ? 'selected' : ''}>Sans réponse (${A.length - rep})</option><option value="non" ${st.f === 'non' ? 'selected' : ''}>Absents (${non})</option><option value="exclus" ${st.f === 'exclus' ? 'selected' : ''}>Retirés de la liste (${E.eleves.length - A.length})</option></select>
           <button class="btn" id="sAdd">+ Élève</button></div></div>
         <div class="table-wrap"><table class="list"><thead><tr><th>Élève</th><th>Assemblée</th><th>Classe</th><th>Portable / mail</th><th>Réponse</th><th></th></tr></thead><tbody>
-          ${vis.map(p => `<tr data-p="${p.id}"><td><strong>${api.esc(`${p.civ ? p.civ + ' ' : ''}${X.nomOf(p)}`)}</strong><div class="small muted">${p.ident ? `n° ${api.esc(p.ident)}` : ''}${p.bapteme ? ` · baptisé${X.soeur(p) ? 'e' : ''} le ${X.court(p.bapteme)}` : ''}${p.exclu === 'formateur' ? ' · <span style="color:#b35c00">formateur</span>' : ''}</div>${X.soeur(p) ? '' : `<select data-fct class="small" style="width:auto;padding:1px 4px;font-size:.8rem;margin-top:2px${X.fonction(p) ? ';background:#eef4fb;font-weight:600' : ''}" title="D’après l’annuaire ; modifiable ici">${['', 'Ancien', 'Assistant'].map(f => `<option value="${f}" ${X.fonction(p) === f ? 'selected' : ''}>${f || 'proclamateur'}</option>`).join('')}</select>`}</td>
+          ${vis.map(p => `<tr data-p="${p.id}"><td><strong>${api.esc(`${p.civ ? p.civ + ' ' : ''}${X.nomOf(p)}`)}</strong><div class="small muted">${p.ident ? `n° ${api.esc(p.ident)}` : ''}${p.bapteme ? ` · baptisé${X.soeur(p) ? 'e' : ''} le ${X.court(p.bapteme)}` : ''}${p.exclu === 'formateur' ? ' · <span style="color:#b35c00">formateur</span>' : ''}${p.note ? ` · 📝 ${api.esc(p.note)}` : ''}</div>${X.soeur(p) ? '' : `<select data-fct class="small" style="width:auto;padding:1px 4px;font-size:.8rem;margin-top:2px${X.fonction(p) ? ';background:#eef4fb;font-weight:600' : ''}" title="D’après l’annuaire ; modifiable ici">${['', 'Ancien', 'Assistant'].map(f => `<option value="${f}" ${X.fonction(p) === f ? 'selected' : ''}>${f || 'proclamateur'}</option>`).join('')}</select>`}</td>
             <td class="small">${api.esc(p.asm || '')}</td>
             <td>${p.exclu ? `<button class="btn" data-inc>Remettre</button>` : `<select data-cl style="width:auto">${optC(p.classe)}</select>${geo && X.kmEleve(E, p) != null ? ` <span class="small muted" title="À vol d’oiseau, depuis ${X.lieuEleve(p).src === 'domicile' ? 'son domicile' : 'la salle de son assemblée'}">≈ ${kmTxt(X.kmEleve(E, p))}</span>` : ''}${p.fixe ? ' <span title="Placé à la main : la répartition automatique ne le déplace pas. Cliquez pour libérer." data-unfix style="cursor:pointer">📌</span>' : ''}`}</td>
             <td class="small">${api.esc(X.tel(p))}${X.mail(p) ? `<div class="muted">${api.esc(X.mail(p))}</div>` : ''}</td>
             <td title="${api.esc(repTip(p))}">${pres(p)}${p.rep?.remarques || p.rep?.regime || p.rep?.raison ? ' 💬' : ''}${X.presence(p) === 'non' && p.rep?.raison ? `<div class="small muted">${api.esc(p.rep.raison)}</div>` : ''}</td>
-            <td style="white-space:nowrap">${p.exclu ? '' : `<button class="btn" data-lp ${X.classeOf(E, p) ? '' : 'disabled'}>Invitation PDF</button> <button class="btn ghost" data-rep title="Répondre à sa place (ou voir et corriger sa réponse)">✎ Répondre</button> <button class="btn ghost" data-ex title="Retirer de la liste (ne suit pas l’école)">✕</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucun élève.</td></tr>'}</tbody></table></div></div>
+            <td style="white-space:nowrap"><button class="btn ghost" data-mod title="Modifier ses informations (nom, assemblée, portable…)">✏️</button> ${p.exclu ? '' : `<button class="btn" data-lp ${X.classeOf(E, p) ? '' : 'disabled'}>Invitation PDF</button> <button class="btn ghost" data-rep title="Répondre à sa place (ou voir et corriger sa réponse)">✎ Répondre</button> <button class="btn ghost" data-ex title="Retirer de la liste (ne suit pas l’école)">✕</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucun élève.</td></tr>'}</tbody></table></div></div>
 
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;align-items:start">
         <div class="card stack"><strong>Invitation</strong>
@@ -678,7 +678,33 @@ App.registerSkill({
       tr.querySelector('[data-ex]')?.addEventListener('click', () => { p.exclu = 'retire'; p.classe = null; p.fixe = false; save(); draw(); });
       tr.querySelector('[data-lp]')?.addEventListener('click', async () => { try { api.download(X.lettreNom(E, p), new Blob([await X.lettreBytes(E, p)], {type: 'application/pdf'})); } catch (err) { console.error(err); api.toast('Erreur PDF : ' + err.message, 'error'); } });
       tr.querySelector('[data-rep]')?.addEventListener('click', () => saisirRep(p));
+      tr.querySelector('[data-mod]')?.addEventListener('click', () => modifier(p));
     });
+    // Corriger les informations d'un élève importé
+    const modifier = async p => {
+      const pr = api.data.persons.find(x => X.sameNom(x, p)), asms = [...new Set([...E.eleves.map(x => x.asm), ...api.data.persons.map(x => x.assemblee)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+      const f = (k, l, v, t = 'text', extra = '') => `<label class="field"><span>${l}</span><input type="${t}" data-k="${k}" value="${api.esc(v || '')}" ${extra}></label>`;
+      const out = await api.modal({title: `Modifier — ${X.nomOf(p)}`, body: `<div class="form-grid">
+        <label class="field"><span>Frère / Sœur</span><select data-k="civ"><option value="M." ${!X.soeur(p) ? 'selected' : ''}>Frère (M.)</option><option value="Mme" ${X.soeur(p) ? 'selected' : ''}>Sœur (Mme)</option></select></label>
+        ${f('ident', 'Numéro d’identification', p.ident)}
+        ${f('prenom', 'Prénom', p.prenom)}${f('nom', 'Nom', p.nom)}
+        ${f('asm', 'Assemblée', p.asm, 'text', 'list="mAsm"')}${f('bapteme', 'Date de baptême', p.bapteme, 'date')}
+        ${f('tel', 'Portable', p.tel, 'tel', `placeholder="${api.esc(pr?.telephone || '')}"`)}${f('mail', 'Mail', p.mail, 'email', `placeholder="${api.esc(pr?.email || '')}"`)}
+        <label class="field wide"><span>Note (pour vous)</span><input type="text" data-k="note" value="${api.esc(p.note || '')}"></label></div>
+        <datalist id="mAsm">${asms.map(a => `<option value="${api.esc(a)}">`).join('')}</datalist>
+        <p class="small muted" style="margin:6px 0 0">Ces corrections ne concernent que l’École des pionniers ; l’annuaire n’est pas modifié. Portable et mail vides : ceux de l’annuaire sont utilisés.</p>`,
+        actions: [{label: 'Annuler', value: null}, {label: 'Enregistrer', kind: 'primary', onClick: b => {
+          const o = Object.fromEntries([...b.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.value.trim()]));
+          if (!o.nom || !o.prenom) { api.toast('Le prénom et le nom sont nécessaires', 'error'); return false; }
+          if (E.eleves.some(x => x !== p && o.ident && x.ident === o.ident)) { api.toast('Ce numéro d’identification est déjà celui d’un autre élève', 'error'); return false; }
+          return o; }}]});
+      if (!out) return;
+      const asmAvant = p.asm;
+      Object.assign(p, out, {nom: out.nom.toUpperCase()});
+      if (p.asm !== asmAvant && !p.fixe && E.classes.length && api.data.settings) api.toast('Assemblée modifiée : relancez « Répartir automatiquement » si l’élève doit changer de classe.');
+      if (!p.exclu && X.estFormateur(E, p)) api.toast('Attention : cet élève porte le nom d’un formateur.', 'error');
+      save(); draw();
+    };
     // Répondre à la place d'un pionnier : les mêmes questions que le formulaire en ligne
     const saisirRep = async p => {
       const r = p.rep || {}, qs = E.questions ?? 'mrghc', C = X.classeOf(E, p);
