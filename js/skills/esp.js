@@ -501,7 +501,8 @@ function doPost(e) {
 }
 function doGet(e) {
   if (!e.parameter || e.parameter.cle !== CLE) return ContentService.createTextOutput(JSON.stringify({erreur: 'clé'})).setMimeType(ContentService.MimeType.JSON);
-  const v = feuille().getDataRange().getDisplayValues();
+  const tz = Session.getScriptTimeZone();
+  const v = feuille().getDataRange().getValues().map(r => r.map(c => c instanceof Date ? Utilities.formatDate(c, tz, 'yyyy-MM-dd HH:mm:ss') : String(c)));
   return ContentService.createTextOutput(JSON.stringify({lignes: v})).setMimeType(ContentService.MimeType.JSON);
 }
 `;
@@ -515,23 +516,35 @@ function doGet(e) {
     if (r.portable) p.tel = r.portable; if (r.mail) p.mail = r.mail;
     return p;
   }
+  // date et heure d'une ligne de la feuille, quel que soit le format d'affichage de Google (13/12/2026 10:05:33, 12/13/2026, 2026-12-13…)
+  function horodatage(v) {
+    const t = String(v || '').trim(); let y, mo, d, m;
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t))) [y, mo, d] = [m[1], m[2], m[3]];
+    else if ((m = /^(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})/.exec(t))) { let a = +m[1], b = +m[2]; if (b > 12 && a <= 12) [a, b] = [b, a]; d = a; mo = b; y = m[3].length === 2 ? '20' + m[3] : m[3]; }
+    else return {jour: undefined, quand: ''};
+    const h = /(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(t.slice(m[0].length)) || [], jour = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    return {jour, quand: `${jour}T${String(h[1] || 0).padStart(2, '0')}:${h[2] || '00'}:${h[3] || '00'}`};
+  }
   async function recupererSheet(E) {
     if (!E.webApp) throw new Error('adresse du script manquante');
-    const r = await fetch(`${E.webApp.trim()}?cle=${encodeURIComponent(cleWeb(E))}`); if (!r.ok) throw new Error(`réponse ${r.status}`);
-    const j = await r.json(); if (j.erreur) throw new Error('clé refusée : réinstallez le script affiché par l’application');
+    const r = await fetch(`${E.webApp.trim()}?cle=${encodeURIComponent(cleWeb(E))}&t=${Date.now()}`, {cache: 'no-store'}); if (!r.ok) throw new Error(`réponse ${r.status}`);
+    const j = await r.json(); if (j.erreur) throw new Error('clé refusée : la clé de votre script ne correspond pas (« Revoir l’installation » › « Script déjà installé ? »)');
     const [H, ...rows] = j.lignes || [], col = Object.fromEntries((H || []).map((h, i) => [N(h), i]));
     const K = {ref: 'ref', nom: 'nom', classe: 'classe', presence: 'presence', portable: 'portable', mail: 'mail', manuel: 'manuel', repas: 'repas', regime: 'contraintes repas', hebergement: 'hebergement', transport: 'transport', remarques: 'remarques', raison: 'raison absence'};
-    let ok = 0; const inconnus = [], vus = new Set();
-    for (const row of rows) {
+    // de la plus ancienne à la plus récente (même si la feuille a été triée autrement) : la dernière réponse de chacun l'emporte
+    const L = rows.map((row, i) => ({row, i, ...horodatage(row[col['recu le']])})).sort((a, b) => (a.quand && b.quand ? a.quand.localeCompare(b.quand) : 0) || a.i - b.i);
+    let ok = 0; const inconnus = [], vus = new Set(), maj = new Set();
+    for (const {row, jour, quand} of L) {
       const o = Object.fromEntries(Object.entries(K).map(([k, h]) => [k, String(row[col[h]] ?? '').trim()]));
-      const m = /(\d{2})\/(\d{2})\/(\d{4})\s*(\d{1,2}:\d{2}(?::\d{2})?)?/.exec(row[col['recu le']] || ''), recu = m ? `${m[3]}-${m[2]}-${m[1]}` : undefined, quand = m ? `${recu}T${(m[4] || '00:00').padStart(5, '0')}` : '';
+      if (o.ref === 'TEST') continue;
       // une réponse que vous avez saisie à la place du pionnier n'est remplacée que par une réponse plus récente de sa part
       const cible = E.eleves.find(x => o.ref && (x.ident === o.ref || x.id === o.ref));
-      if (cible?.rep?.par === 'moi' && cible.rep.saisi && quand && quand < cible.rep.saisi.slice(0, 16)) { vus.add(cible.id); continue; }
-      const p = appliquer(E, o, recu); if (p) { if (!vus.has(p.id)) ok++; vus.add(p.id); } else if (o.nom || o.ref) inconnus.push(o.nom || o.ref);
+      if (cible?.rep?.par === 'moi' && cible.rep.saisi && quand && quand < cible.rep.saisi.slice(0, 19)) { vus.add(cible.id); continue; }
+      const avant = JSON.stringify(cible?.rep || {});
+      const p = appliquer(E, o, jour); if (p) { if (quand) p.rep.horodatage = quand; if (!vus.has(p.id)) ok++; vus.add(p.id); if (JSON.stringify(p.rep) !== avant) maj.add(p.id); } else if (o.nom || o.ref) inconnus.push(o.nom || o.ref);
     }
     E.webLu = new Date().toISOString();
-    return {ok, n: rows.length, inconnus: [...new Set(inconnus)]};
+    return {ok, n: rows.length, maj: maj.size, inconnus: [...new Set(inconnus)].filter(x => !/^Essai Mon Bureau$/.test(x))};
   }
   const presence = p => !p.rep ? '' : /^non/i.test(p.rep.presence || '') ? 'non' : /^oui/i.test(p.rep.presence || '') ? 'oui' : '?';
 
@@ -578,7 +591,7 @@ function doGet(e) {
     return doc.save();
   }
   return {store, MAX, N, isoFr, longDate, court, datesTxt, title, nomOf, soeur, lieuTxt, classeOf, actifs, libC, formateursTxt, tel, mail, asmCanon, splitNom, sameNom, estFormateur,
-    parsePdf, parseXlsx, repartir, situer, aSituer, geoPret, lieuEleve, lieuClasse, lieuSalleAsm, coord, km, kmEleve, centre, QUESTIONS, reponseMail, formBase, lien, values, modele, lettreBytes, lettreNom, importLettre, editLettre, lireReponses, presence, fonction, CHOIX, equilibrerFonctions, script, cleWeb, web, recupererSheet, classesPdf, masqueToHtml};
+    parsePdf, parseXlsx, repartir, situer, aSituer, geoPret, lieuEleve, lieuClasse, lieuSalleAsm, coord, km, kmEleve, centre, QUESTIONS, reponseMail, formBase, lien, values, modele, lettreBytes, lettreNom, importLettre, editLettre, lireReponses, horodatage, presence, fonction, CHOIX, equilibrerFonctions, script, cleWeb, web, recupererSheet, classesPdf, masqueToHtml};
 })();
 
 App.registerSkill({
@@ -661,7 +674,7 @@ App.registerSkill({
     const q = X.N(st.q), vis = E.eleves.filter(p => (st.f === 'exclus' ? p.exclu : !p.exclu) && (!st.f || st.f === 'exclus' || (st.f === 'sans' ? !E.classes.some(c => c.id === p.classe) : st.f === 'attente' ? !p.rep : st.f === 'non' ? X.presence(p) === 'non' : p.classe === st.f))
       && (!q || X.N(`${p.prenom} ${p.nom} ${p.asm} ${p.ident}`).includes(q))).sort((a, b) => String(a.asm).localeCompare(String(b.asm), 'fr') || a.nom.localeCompare(b.nom, 'fr'));
     const pres = p => { const r = X.presence(p), par = p.rep?.par === 'moi' ? ' <span class="small muted" title="Réponse saisie par vous">(par vous)</span>' : ''; return (r === 'oui' ? '<span class="pill" style="background:#e3f4e4;color:#1e6b25">✔ présent(e)</span>' : r === 'non' ? '<span class="pill" style="background:#fde2e1;color:#a61b1b">✖ absent(e)</span>' : r ? '<span class="pill">réponse reçue</span>' : p.envoye ? `<span class="small muted">invité le ${X.court(p.envoye)}</span>` : '<span class="small muted">—</span>') + par; };
-    const repTip = p => p.rep ? Object.entries({'Raison de l’absence': p.rep.raison, Manuel: p.rep.manuel, Repas: p.rep.repas, 'Contraintes repas': p.rep.regime, Hébergement: p.rep.hebergement, Transport: p.rep.transport, Remarques: p.rep.remarques}).filter(([, v]) => v).map(([k, v]) => `${k} : ${v}`).join('\n') : '';
+    const repTip = p => p.rep ? (p.rep.horodatage ? `Réponse du ${new Date(p.rep.horodatage).toLocaleString('fr-FR', {dateStyle: 'short', timeStyle: 'short'})}${p.rep.par === 'moi' ? ' (saisie par vous)' : ''}\n` : '') + Object.entries({'Raison de l’absence': p.rep.raison, Manuel: p.rep.manuel, Repas: p.rep.repas, 'Contraintes repas': p.rep.regime, Hébergement: p.rep.hebergement, Transport: p.rep.transport, Remarques: p.rep.remarques}).filter(([, v]) => v).map(([k, v]) => `${k} : ${v}`).join('\n') : '';
     el.innerHTML = `${head}
       <div class="row" style="margin-bottom:12px;gap:8px;flex-wrap:wrap">
         <select id="sSel" style="width:auto;font-weight:600">${D.ecoles.map(e => `<option value="${e.id}" ${e.id === E.id ? 'selected' : ''}>École des pionniers ${api.esc(e.annee || '')}</option>`).join('')}</select>
@@ -887,7 +900,7 @@ App.registerSkill({
     });
     api.$('#sGet', el)?.addEventListener('click', async () => {
       try { const r = await X.recupererSheet(E); save(); draw();
-        api.toast(`${r.ok} élève${r.ok > 1 ? 's' : ''} avec une réponse (${r.n} ligne${r.n > 1 ? 's' : ''} dans la feuille)`);
+        api.toast(`${r.ok} élève${r.ok > 1 ? 's' : ''} avec une réponse (${r.n} ligne${r.n > 1 ? 's' : ''} dans la feuille) · ${r.maj} réponse${r.maj > 1 ? 's' : ''} nouvelle${r.maj > 1 ? 's' : ''} ou modifiée${r.maj > 1 ? 's' : ''}`);
         const inc = r.inconnus.filter(x => x !== 'TEST' && !/^Essai Mon Bureau$/.test(x)); if (inc.length) api.toast(`Élève introuvable : ${inc.join(', ')}`, 'error'); }
       catch (err) { api.toast('Récupération impossible : ' + err.message, 'error'); }
     });
