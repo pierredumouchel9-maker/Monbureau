@@ -8,6 +8,7 @@
 <style>
   :root { --c: #1f4e79; --line: #d5dbe3; }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; font: 17px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #f3f5f8; color: #1d2330; }
   main { max-width: 620px; margin: 0 auto; padding: 18px 16px 40px; }
   h1 { font-size: 1.3rem; color: var(--c); margin: 6px 0 4px; }
@@ -37,6 +38,7 @@
     <div class="f opts" id="presence"><label class="f" style="margin-bottom:0"><span>Serez-vous présent(e) ?</span></label>
       <label><input type="radio" name="presence" value="Oui, je serai présent(e)"> Oui, je serai présent(e)</label>
       <label><input type="radio" name="presence" value="Non, je ne pourrai pas être présent(e)"> Non, je ne pourrai pas être présent(e)</label></div>
+    <label class="f" id="raisonBloc" hidden><span>Si tu ne peux pas être présent(e), merci de préciser la raison</span><textarea id="raison" style="min-height:60px"></textarea></label>
     <label class="f"><span>Téléphone portable</span><input type="tel" id="portable" autocomplete="tel"></label>
     <label class="f"><span>Adresse mail</span><input type="email" id="mail" autocomplete="email"></label>
     <div id="extra"></div>
@@ -80,11 +82,14 @@ for (const k of (g('q') || 'mrghc')) { const Q = QUESTIONS[k]; if (!Q) continue;
 function texte() {
   const val = k => { const r = document.querySelector(`input[data-q="${k}"]:checked`) || document.querySelector(`input[type=text][data-q="${k}"]`); return r ? r.value.trim() : ''; };
   const L = [titre, `Réf : ${g('r') || '-'}`, `Nom : ${$('#nom').value.trim()}`, `Présence : ${(document.querySelector('input[name=presence]:checked') || {}).value || ''}`,
-    `Portable : ${$('#portable').value.trim()}`, `Mail : ${$('#mail').value.trim()}`];
+    ...(absent() ? [`Raison de l’absence : ${$('#raison').value.trim().replace(/\n+/g, ' / ')}`] : []), `Portable : ${$('#portable').value.trim()}`, `Mail : ${$('#mail').value.trim()}`];
   for (const k of (g('q') || 'mrghc')) if (QUESTIONS[k]) L.push(`${QUESTIONS[k].name} : ${val(k)}`);
   L.push(`Remarques : ${$('#remarques').value.trim().replace(/\n+/g, ' / ')}`);
   return L.join('\n');
 }
+// raison demandée seulement si le pionnier ne pourra pas être présent
+document.querySelectorAll('input[name=presence]').forEach(r => r.addEventListener('change', () => { const non = /^Non/.test((document.querySelector('input[name=presence]:checked') || {}).value || ''); $('#raisonBloc').hidden = !non; if (non) $('#raison').focus(); }));
+const absent = () => /^Non/.test((document.querySelector('input[name=presence]:checked') || {}).value || '');
 const W = /^https:\/\/script\.google(usercontent)?\.com\//.test(g('w')) ? g('w') : '';
 $('#intro').textContent = W ? 'Merci de compléter ces informations : elles servent uniquement à organiser les cours. Appuyez ensuite sur « Enregistrer mes réponses » : c’est tout.'
   : 'Merci de compléter ces informations : elles servent uniquement à organiser les cours. Rien n’est enregistré sur ce site ; vos réponses partent par mail vers le responsable de l’école lorsque vous appuyez sur « Envoyer ».';
@@ -92,13 +97,14 @@ if (W) { $('#go').textContent = 'Enregistrer mes réponses'; $('#copy').hidden =
 function donnees() {
   const val = k => { const r = document.querySelector(`input[data-q="${k}"]:checked`) || document.querySelector(`input[type=text][data-q="${k}"]`); return r ? r.value.trim() : ''; };
   return {ref: g('r'), nom: $('#nom').value.trim(), classe: g('c'), presence: (document.querySelector('input[name=presence]:checked') || {}).value || '', portable: $('#portable').value.trim(), mail: $('#mail').value.trim(),
-    manuel: val('m'), repas: val('r'), regime: val('g'), hebergement: val('h'), transport: val('c'), remarques: $('#remarques').value.trim()};
+    manuel: val('m'), repas: val('r'), regime: val('g'), hebergement: val('h'), transport: val('c'), remarques: $('#remarques').value.trim(), raison: absent() ? $('#raison').value.trim() : ''};
 }
 const copier = async () => { try { await navigator.clipboard.writeText(texte()); alert('Réponses copiées : collez-les dans un mail.'); } catch (e) { $('#txt').textContent = texte(); $('#done').hidden = false; } };
 $('#copy').onclick = copier; $('#copy2').onclick = copier;
 $('#f').onsubmit = e => {
   e.preventDefault();
   if (!$('#nom').value.trim() || !document.querySelector('input[name=presence]:checked')) { $('#msg').textContent = 'Indiquez votre nom et si vous serez présent(e).'; return; }
+  if (absent() && !$('#raison').value.trim()) { $('#msg').textContent = 'Merci de préciser la raison de votre absence.'; $('#raison').focus(); return; }
   $('#msg').textContent = '';
   if (W) {
     $('#go').disabled = true; $('#go').textContent = 'Enregistrement…';
