@@ -57,7 +57,7 @@
     <pre id="txt"></pre>
     <button type="button" class="s" id="copy2">Copier le texte</button>
   </div>
-  <p class="muted" style="text-align:center;font-size:.75rem">Formulaire Mon Bureau · version 0.43.7</p>
+  <p class="muted" style="text-align:center;font-size:.75rem">Formulaire Mon Bureau · version 0.43.8</p>
 </main>
 <script>
 'use strict';
@@ -92,19 +92,24 @@ function texte() {
 // raison demandée seulement si le pionnier ne pourra pas être présent
 document.querySelectorAll('input[name=presence]').forEach(r => r.addEventListener('change', () => { const non = /^Non/.test((document.querySelector('input[name=presence]:checked') || {}).value || ''); $('#raisonBloc').hidden = !non; if (non) $('#raison').focus(); }));
 const absent = () => /^Non/.test((document.querySelector('input[name=presence]:checked') || {}).value || '');
-const W = /^https:\/\/script\.google(usercontent)?\.com\//.test(g('w')) || g('w') === 'apercu' ? g('w') : '';   // « apercu » : script pas encore installé
+// lien copié-collé depuis le PDF : il peut contenir des espaces ou des retours à la ligne là où la ligne était coupée
+const w0 = g('w').replace(/\s+/g, '');
+const W = /^https:\/\/script\.google(usercontent)?\.com\//.test(w0) || w0 === 'apercu' ? w0 : '';   // « apercu » : script pas encore installé
+const lienIncomplet = W && W !== 'apercu' && !/\/exec$/.test(W);
+if (lienIncomplet) $('#info').insertAdjacentHTML('beforeend', '<div style="margin-top:8px;padding:8px 10px;background:#fde2e1;border-radius:8px;color:#8a1c1c"><strong>Lien incomplet</strong> : il a sans doute été coupé lors d’un copier-coller. Scannez plutôt le QR code de l’invitation, ou cliquez directement sur le lien.</div>');
 $('#intro').textContent = W ? 'Merci de compléter ces informations : elles servent uniquement à organiser les cours. Appuyez ensuite sur « Enregistrer mes réponses » : c’est tout.'
   : 'Merci de compléter ces informations : elles servent uniquement à organiser les cours. Rien n’est enregistré sur ce site ; vos réponses partent par mail vers le responsable de l’école lorsque vous appuyez sur « Envoyer ».';
 if (W) { $('#go').textContent = 'Enregistrer mes réponses'; $('#copy').hidden = true; }
 function donnees() {
   const val = k => { const r = document.querySelector(`input[data-q="${k}"]:checked`) || document.querySelector(`input[type=text][data-q="${k}"]`); return r ? r.value.trim() : ''; };
-  return {ref: g('r'), nom: $('#nom').value.trim(), classe: g('c'), presence: (document.querySelector('input[name=presence]:checked') || {}).value || '', portable: $('#portable').value.trim(), mail: $('#mail').value.trim(),
+  return {ref: g('r').replace(/\s+/g, ''), nom: $('#nom').value.trim(), classe: g('c'), presence: (document.querySelector('input[name=presence]:checked') || {}).value || '', portable: $('#portable').value.trim(), mail: $('#mail').value.trim(),
     manuel: val('m'), repas: val('r'), regime: val('g'), hebergement: val('h'), transport: val('c'), remarques: $('#remarques').value.trim(), raison: absent() ? $('#raison').value.trim() : ''};
 }
 const copier = async () => { try { await navigator.clipboard.writeText(texte()); alert('Réponses copiées : collez-les dans un mail.'); } catch (e) { $('#txt').textContent = texte(); $('#done').hidden = false; } };
 $('#copy').onclick = copier; $('#copy2').onclick = copier;
 $('#f').onsubmit = e => {
   e.preventDefault();
+  if (lienIncomplet) { $('#msg').textContent = 'Lien incomplet : vos réponses ne peuvent pas être enregistrées. Scannez le QR code de l’invitation ou cliquez directement sur le lien.'; return; }
   if (!$('#nom').value.trim() || !document.querySelector('input[name=presence]:checked')) { $('#msg').textContent = 'Indiquez votre nom et si vous serez présent(e).'; return; }
   if (absent() && !$('#raison').value.trim()) { $('#msg').textContent = 'Merci de préciser la raison de votre absence.'; $('#raison').focus(); return; }
   $('#msg').textContent = '';
