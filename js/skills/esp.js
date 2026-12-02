@@ -511,7 +511,7 @@ function doGet(e) {
     const p = E.eleves.find(x => r.ref && r.ref !== '-' && (x.ident === r.ref || x.id === r.ref)) || E.eleves.find(x => r.nom && (N(nomOf(x)) === N(r.nom) || N(`${x.nom} ${x.prenom}`) === N(r.nom) || N(`${x.civ} ${nomOf(x)}`) === N(r.nom)));
     if (!p) return null;
     const parMoi = /\(réponse saisie par le responsable\)/.test(r.remarques || '');
-    p.rep = {...r, remarques: String(r.remarques || '').replace(/\s*\(réponse saisie par le responsable\)/, '').trim(), recu: recu || new Date().toISOString().slice(0, 10)}; delete p.rep.saisi;
+    p.rep = {...r, remarques: String(r.remarques || '').replace(/\s*\(réponse saisie par le responsable\)/, '').trim(), recu: recu || new Date().toISOString().slice(0, 10)}; delete p.rep.saisi; delete p.rep.connues;
     if (parMoi) p.rep.par = 'moi'; else delete p.rep.par;
     if (r.portable) p.tel = r.portable; if (r.mail) p.mail = r.mail;
     return p;
@@ -534,12 +534,16 @@ function doGet(e) {
     // de la plus ancienne à la plus récente (même si la feuille a été triée autrement) : la dernière réponse de chacun l'emporte
     const L = rows.map((row, i) => ({row, i, ...horodatage(row[col['recu le']])})).sort((a, b) => (a.quand && b.quand ? a.quand.localeCompare(b.quand) : 0) || a.i - b.i);
     let ok = 0; const inconnus = [], vus = new Set(), maj = new Set();
+    const vues = E.webVues ??= {};   // lignes de la feuille déjà lues, par élève
     for (const {row, jour, quand} of L) {
       const o = Object.fromEntries(Object.entries(K).map(([k, h]) => [k, String(row[col[h]] ?? '').trim()]));
       if (o.ref === 'TEST') continue;
-      // une réponse que vous avez saisie à la place du pionnier n'est remplacée que par une réponse plus récente de sa part
-      const cible = E.eleves.find(x => o.ref && (x.ident === o.ref || x.id === o.ref));
-      if (cible?.rep?.par === 'moi' && cible.rep.saisi && quand && quand < cible.rep.saisi.slice(0, 19)) { vus.add(cible.id); continue; }
+      const cle = `${row[col['recu le']] ?? ''}|${o.ref}|${o.nom}`;
+      const cible = E.eleves.find(x => o.ref && (x.ident === o.ref || x.id === o.ref)) || E.eleves.find(x => o.nom && N(nomOf(x)) === N(o.nom));
+      if (cible) { const v = vues[cible.id] ??= []; if (!v.includes(cle)) v.push(cle); }
+      // une réponse saisie à votre place n'est remplacée que par une ligne arrivée dans la feuille après votre saisie
+      // (comparaison des lignes déjà connues, et non des heures : l'horloge de Google peut être réglée sur un autre fuseau)
+      if (cible?.rep?.par === 'moi' && Array.isArray(cible.rep.connues) && cible.rep.connues.includes(cle) && !/saisie par le responsable/.test(o.remarques)) { vus.add(cible.id); continue; }
       const avant = JSON.stringify(cible?.rep || {});
       const p = appliquer(E, o, jour); if (p) { if (quand) p.rep.horodatage = quand; if (!vus.has(p.id)) ok++; vus.add(p.id); if (JSON.stringify(p.rep) !== avant) maj.add(p.id); } else if (o.nom || o.ref) inconnus.push(o.nom || o.ref);
     }
@@ -839,7 +843,7 @@ App.registerSkill({
       if (!out) return;
       if (out === 'del') { delete p.rep; save(); draw(); return; }
       const {$sheet, ...o} = out, now = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString();   // heure locale, comme la feuille Google
-      p.rep = {...o, ref: p.ident || p.id, nom: X.nomOf(p), recu: now.slice(0, 10), par: 'moi', saisi: now};
+      p.rep = {...o, ref: p.ident || p.id, nom: X.nomOf(p), recu: now.slice(0, 10), par: 'moi', saisi: now, connues: [...(E.webVues?.[p.id] || [])]};
       if (o.portable) p.tel = o.portable; if (o.mail) p.mail = o.mail;
       save(); draw();
       if ($sheet) {
