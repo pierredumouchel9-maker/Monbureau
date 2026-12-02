@@ -301,7 +301,7 @@ App.esp = (() => {
     const exacte = E.lettreExacte && E.lettre;
     let src = exacte ? E.lettre : X.styleLetter(modele(E).replace(/<!--mf1-->/, '').replace(/ ?<img src="data:image[^>]+>/, ''), E.presentation || 'sobre');
     // signature seule, en grand, à la place du nom tapé sous « Ton frère dans la foi » (le nom figure déjà dans la signature)
-    if (exacte) { const sig = X.signature(); if (sig) src = src.replace(/<p([^>]*)>((?:(?!<\/p>)[\s\S])*?)<!--sig-->((?:(?!<\/p>)[\s\S])*?)<\/p>/, `<p$1><img src="${sig}" style="width:${Number(E.sigTaille) || 190}pt"></p>`); else src = src.replace('<!--sig-->', ''); }
+    if (exacte) { const sig = X.signature(); if (sig) src = src.replace(/<p([^>]*)>((?:(?!<\/p>)[\s\S])*?)<!--sig-->((?:(?!<\/p>)[\s\S])*?)<\/p>/, `<p$1><img src="${sig}" style="width:${Number(E.sigTaille) || 270}pt"></p>`); else src = src.replace('<!--sig-->', ''); }
     if (!url) src = src.replace(para('esp_qr'), '').replace(para('esp_lien'), '');
     else {
       if (!exacte) src = src.replace(para('esp_lien'), (m, at, a, b) => `<p${at}>${a}<a href="{{esp_lien}}"><span style="font-size:8pt;color:#1f4e79">{{esp_lien}}</span></a>${b}</p>`);
@@ -667,7 +667,8 @@ App.registerSkill({
       return;
     }
     E.classes ??= []; E.eleves ??= []; E.prefs ??= {};
-    E.onglet ??= 'Réponses ESP';   // écoles créées avant les onglets par école : l'onglet d'origine
+    E.onglet ??= 'Réponses ESP';
+    if (!E.sig2) { if (E.sigTaille && E.sigTaille < 270) E.sigTaille = 270; E.sig2 = true; }   // signature agrandie (v0.44.3)   // écoles créées avant les onglets par école : l'onglet d'origine
     { const W = X.web(); if (E.webApp && !W.url) W.url = E.webApp; if (E.cleWeb && !W.cle) W.cle = E.cleWeb; if (W.url && !E.webApp) E.webApp = W.url; if (W.cle) E.cleWeb = W.cle; }
     const max = Number(E.max) || X.MAX, A = X.actifs(E), besoin = Math.max(1, Math.ceil(A.length / max));
     const nbC = C => A.filter(p => p.classe === C.id).length, sansC = A.filter(p => !E.classes.some(c => c.id === p.classe));
@@ -739,12 +740,12 @@ App.registerSkill({
             <td>${p.exclu ? `<button class="btn" data-inc>Remettre</button>` : `<select data-cl style="width:auto">${optC(p.classe)}</select>${geo && X.kmEleve(E, p) != null ? ` <span class="small muted" title="À vol d’oiseau, depuis ${X.lieuEleve(p).src === 'domicile' ? 'son domicile' : 'la salle de son assemblée'}">≈ ${kmTxt(X.kmEleve(E, p))}</span>` : ''}${p.fixe ? ' <span title="Placé à la main : la répartition automatique ne le déplace pas. Cliquez pour libérer." data-unfix style="cursor:pointer">📌</span>' : ''}`}</td>
             <td class="small">${api.esc(X.tel(p))}${X.mail(p) ? `<div class="muted">${api.esc(X.mail(p))}</div>` : ''}</td>
             <td title="${api.esc(repTip(p))}">${pres(p)}${p.rep?.remarques || p.rep?.regime || p.rep?.raison ? ' 💬' : ''}${X.presence(p) === 'non' && p.rep?.raison ? `<div class="small muted">${api.esc(p.rep.raison)}</div>` : ''}</td>
-            <td style="white-space:nowrap"><button class="btn ghost" data-mod title="Modifier ses informations (nom, assemblée, portable…)">✏️</button> ${p.exclu ? '' : `<button class="btn" data-lp ${X.classeOf(E, p) ? '' : 'disabled'}>Invitation PDF</button> <button class="btn ghost" data-lien title="Ouvrir son formulaire (lien personnel, copié aussi dans le presse-papiers)" ${X.classeOf(E, p) ? '' : 'disabled'}>🔗</button> <button class="btn ghost" data-rep title="Répondre à sa place (ou voir et corriger sa réponse)">✎ Répondre</button> <button class="btn ghost" data-ex title="Retirer de la liste (ne suit pas l’école)">✕</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucun élève.</td></tr>'}</tbody></table></div></div>
+            <td style="white-space:nowrap"><button class="btn ghost" data-mod title="Modifier ses informations (nom, assemblée, portable…)">✏️</button> ${p.exclu ? '' : `<button class="btn" data-lp ${X.classeOf(E, p) ? '' : 'disabled'}>Invitation PDF</button> <button class="btn ghost" data-lien title="Lien de son formulaire : copier, envoyer par SMS, ouvrir" ${X.classeOf(E, p) ? '' : 'disabled'}>🔗</button> <button class="btn ghost" data-rep title="Répondre à sa place (ou voir et corriger sa réponse)">✎ Répondre</button> <button class="btn ghost" data-ex title="Retirer de la liste (ne suit pas l’école)">✕</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucun élève.</td></tr>'}</tbody></table></div></div>
 
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;align-items:start">
         <div class="card stack"><strong>Invitation</strong>
           <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="sEdit">Modifier la lettre</button><button class="btn" id="sImpL" title="Une invitation en PDF (sa mise en page est reprise telle quelle), l’onglet « Masque vierge » de votre classeur ou une lettre Word">Importer mon modèle (PDF / Excel / Word)…</button>
-            ${E.lettreExacte ? `<span class="small muted">Mise en page de votre modèle PDF</span><label class="row small" title="Largeur de la signature sous « Ton frère dans la foi »">Signature <input type="range" id="sSig" min="100" max="300" step="10" value="${Number(E.sigTaille) || 190}" style="width:110px"></label>` : ''}<select id="sPres" style="width:auto${E.lettreExacte ? ';display:none' : ''}">${Object.entries(App.reunionPP.PRESENTATIONS).map(([k, v]) => `<option value="${k}" ${k === (E.presentation || 'sobre') ? 'selected' : ''}>Présentation : ${api.esc(v.label || k)}</option>`).join('')}</select></div>
+            ${E.lettreExacte ? `<span class="small muted">Mise en page de votre modèle PDF</span><label class="row small" title="Largeur de la signature sous « Ton frère dans la foi »">Signature <input type="range" id="sSig" min="120" max="380" step="10" value="${Number(E.sigTaille) || 270}" style="width:110px"></label>` : ''}<select id="sPres" style="width:auto${E.lettreExacte ? ';display:none' : ''}">${Object.entries(App.reunionPP.PRESENTATIONS).map(([k, v]) => `<option value="${k}" ${k === (E.presentation || 'sobre') ? 'selected' : ''}>Présentation : ${api.esc(v.label || k)}</option>`).join('')}</select></div>
           <label class="field" style="margin:0"><span>Date limite de réponse</span><input type="date" id="sLim" value="${E.limite || ''}" style="width:auto"></label>
           <div class="field" style="margin:0"><span>Lien vers le formulaire d’organisation</span>
             <label class="row small"><input type="radio" name="sLm" value="sheet" ${E.lienMode === 'sheet' ? 'checked' : ''}> Formulaire Mon Bureau, réponses enregistrées dans votre Google Sheets : l’élève appuie sur « Enregistrer », sans mail <span class="pill">conseillé</span></label>
@@ -813,8 +814,22 @@ App.registerSkill({
       tr.querySelector('[data-lp]')?.addEventListener('click', async () => { try { api.download(X.lettreNom(E, p), new Blob([await X.lettreBytes(E, p)], {type: 'application/pdf'})); } catch (err) { console.error(err); api.toast('Erreur PDF : ' + err.message, 'error'); } });
       tr.querySelector('[data-rep]')?.addEventListener('click', () => saisirRep(p));
       tr.querySelector('[data-mod]')?.addEventListener('click', () => modifier(p));
-      tr.querySelector('[data-lien]')?.addEventListener('click', () => { const l = X.lien(E, p); navigator.clipboard?.writeText(l).catch(() => {}); window.open(l, '_blank'); });
+      tr.querySelector('[data-lien]')?.addEventListener('click', () => lienEleve(p));
     });
+    // Lien personnel du formulaire : copier, envoyer par SMS (application Messages) ou ouvrir
+    const lienEleve = async p => {
+      const l = X.lien(E, p), tel = String(X.tel(p) || '').replace(/[^\d+]/g, ''), C = X.classeOf(E, p);
+      const msg = `Bonjour ${p.prenom}, voici le lien pour répondre à l’invitation à l’École des pionniers${C ? ` (${X.datesTxt(C.debut, C.fin)})` : ''} : ${l}`;
+      const copier = (t, quoi) => { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) { /* rien */ } ta.remove(); navigator.clipboard?.writeText(t).catch(() => {}); api.toast(`${quoi} copié : collez-le dans un SMS ou un mail`); };
+      await api.modal({title: `Formulaire de ${X.nomOf(p)}`, body: `<div class="stack" style="gap:10px">
+        <label class="field" style="margin:0"><span>Message prêt à envoyer</span><textarea id="lM" style="width:100%;min-height:110px">${api.esc(msg)}</textarea></label>
+        <p class="small muted" style="margin:0">${tel ? `Portable : ${api.esc(X.tel(p))}. « Envoyer par SMS » ouvre l’application Messages avec ce texte (sur Mac, Messages doit être relié à votre iPhone).` : 'Pas de portable connu : copiez le message et collez-le dans votre SMS.'} Rien n’est envoyé sans votre validation.</p></div>`,
+        actions: [{label: 'Ouvrir le formulaire', onClick: () => { window.open(l, '_blank'); return false; }},
+          {label: 'Copier le lien seul', onClick: () => { copier(l, 'Lien'); return false; }},
+          {label: 'Copier le message', onClick: b => { copier(api.$('#lM', b).value, 'Message'); return false; }},
+          ...(tel ? [{label: '📱 Envoyer par SMS', kind: 'primary', onClick: b => { location.href = `sms:${tel}${/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? '&' : '?'}body=${encodeURIComponent(api.$('#lM', b).value)}`; return false; }}] : []),
+          {label: 'Fermer', value: true}]});
+    };
     // Corriger les informations d'un élève importé
     const modifier = async p => {
       const pr = api.data.persons.find(x => X.sameNom(x, p)), asms = [...new Set([...E.eleves.map(x => x.asm), ...api.data.persons.map(x => x.assemblee)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
