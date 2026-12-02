@@ -274,7 +274,7 @@ App.esp = (() => {
     if (C.salle) q.set('s', title(lieuTxt(C)).replace(/^Salle Du Royaume De/, 'Salle du Royaume de')); if (C.adresse) q.set('a', C.adresse);
     if (E.limite) q.set('l', ymd(E.limite));
     if (E.lienMode !== 'sheet' && reponseMail(E)) q.set('m', reponseMail(E));
-    q.set('q', E.questions ?? 'mrghc');
+    q.set('q', E.questions ?? 'mrghc'); if (E.lienMode === 'sheet' && E.onglet) q.set('t', E.onglet);
     return `${formBase()}#${q.toString()}`;
   }
 
@@ -484,14 +484,15 @@ App.esp = (() => {
   const web = () => (store().web ??= {});
   const cleWeb = E => { const W = web(); W.cle ??= E?.cleWeb || Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); if (E) E.cleWeb = W.cle; return W.cle; };
   const script = E => `// Mon Bureau — réponses du formulaire de l'École des pionniers
-// Installé dans votre feuille Google Sheets (Extensions > Apps Script). Les réponses sont ajoutées à l'onglet « Réponses ESP ».
+// Installé dans votre feuille Google Sheets (Extensions > Apps Script). Chaque école a son onglet (« Réponses ESP 2027 »…), créé tout seul.
 const CLE = '${cleWeb(E)}';   // clé de lecture : seule votre application Mon Bureau la connaît
 const COLONNES = ['Reçu le', 'Réf', 'Nom', 'Classe', 'Présence', 'Portable', 'Mail', 'Manuel', 'Repas', 'Contraintes repas', 'Hébergement', 'Transport', 'Remarques', 'Raison absence'];
 const CHAMPS = ['ref', 'nom', 'classe', 'presence', 'portable', 'mail', 'manuel', 'repas', 'regime', 'hebergement', 'transport', 'remarques', 'raison'];
 
-function feuille() {
+function feuille(nom) {
+  nom = String(nom || 'Réponses ESP').replace(/[\[\]*?:\/\\]/g, ' ').slice(0, 90);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const f = ss.getSheetByName('Réponses ESP') || ss.insertSheet('Réponses ESP');
+  const f = ss.getSheetByName(nom) || ss.insertSheet(nom);
   if (f.getLastRow() === 0) f.appendRow(COLONNES);
   else if (f.getLastColumn() < COLONNES.length) f.getRange(1, 1, 1, COLONNES.length).setValues([COLONNES]);   // colonne ajoutée par une nouvelle version
   return f;
@@ -499,13 +500,15 @@ function feuille() {
 function doPost(e) {
   const d = JSON.parse(e.postData.contents || '{}');
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
-  try { feuille().appendRow([new Date()].concat(CHAMPS.map(k => String(d[k] || '').slice(0, 500)))); } finally { lock.releaseLock(); }
+  // l'apostrophe garde les numéros en texte (le 0 du téléphone n'est pas effacé)
+  const texte = v => { v = String(v || '').slice(0, 500); return /^[+0-9][0-9 .()+-]*$/.test(v) ? "'" + v : v; };
+  try { feuille(d.onglet).appendRow([new Date()].concat(CHAMPS.map(k => texte(d[k])))); } finally { lock.releaseLock(); }
   return ContentService.createTextOutput('ok');
 }
 function doGet(e) {
   if (!e.parameter || e.parameter.cle !== CLE) return ContentService.createTextOutput(JSON.stringify({erreur: 'clé'})).setMimeType(ContentService.MimeType.JSON);
   const tz = Session.getScriptTimeZone();
-  const v = feuille().getDataRange().getValues().map(r => r.map(c => c instanceof Date ? Utilities.formatDate(c, tz, 'yyyy-MM-dd HH:mm:ss') : String(c)));
+  const v = feuille(e.parameter.onglet).getDataRange().getValues().map(r => r.map(c => c instanceof Date ? Utilities.formatDate(c, tz, 'yyyy-MM-dd HH:mm:ss') : String(c)));
   return ContentService.createTextOutput(JSON.stringify({lignes: v})).setMimeType(ContentService.MimeType.JSON);
 }
 `;
@@ -537,7 +540,7 @@ function doGet(e) {
   }
   async function recupererSheet(E) {
     if (!E.webApp) throw new Error('adresse du script manquante');
-    const r = await fetch(`${E.webApp.trim()}?cle=${encodeURIComponent(cleWeb(E))}&t=${Date.now()}`, {cache: 'no-store'}); if (!r.ok) throw new Error(`réponse ${r.status}`);
+    const r = await fetch(`${E.webApp.trim()}?cle=${encodeURIComponent(cleWeb(E))}&onglet=${encodeURIComponent(E.onglet || '')}&t=${Date.now()}`, {cache: 'no-store'}); if (!r.ok) throw new Error(`réponse ${r.status}`);
     const j = await r.json(); if (j.erreur) throw new Error('clé refusée : la clé de votre script ne correspond pas (« Revoir l’installation » › « Script déjà installé ? »)');
     const [H, ...rows] = j.lignes || [], col = Object.fromEntries((H || []).map((h, i) => [N(h), i]));
     const K = {ref: 'ref', nom: 'nom', classe: 'classe', presence: 'presence', portable: 'portable', mail: 'mail', manuel: 'manuel', repas: 'repas', regime: 'contraintes repas', hebergement: 'hebergement', transport: 'transport', remarques: 'remarques', raison: 'raison absence'};
@@ -546,8 +549,9 @@ function doGet(e) {
     let ok = 0; const inconnus = [], vus = new Set(), maj = new Set();
     const vues = E.webVues ??= {};   // lignes de la feuille déjà lues, par élève
     for (const {row, jour, quand} of L) {
-      const o = Object.fromEntries(Object.entries(K).map(([k, h]) => [k, String(row[col[h]] ?? '').trim()]));
-      if (o.ref === 'TEST') continue;
+      const o = Object.fromEntries(Object.entries(K).map(([k, h]) => [k, String(row[col[h]] ?? '').trim().replace(/^'/, '')]));
+      if (o.ref === 'TEST' || o.ref === 'ESSAI') continue;
+      if (/^[1-9](\s?\d){8}$/.test(o.portable)) o.portable = '0' + o.portable;   // 0 effacé par Google Sheets (lignes enregistrées avant la mise à jour du script)
       const cle = `${row[col['recu le']] ?? ''}|${o.ref}|${o.nom}`;
       const cible = E.eleves.find(x => o.ref && (x.ident === o.ref || x.id === o.ref)) || E.eleves.find(x => o.nom && N(nomOf(x)) === N(o.nom));
       if (cible) { const v = vues[cible.id] ??= []; if (!v.includes(cle)) v.push(cle); }
@@ -618,7 +622,7 @@ App.registerSkill({
     const head = `<div class="page-head"><div><h1>🎓 École des pionniers</h1><p>Répartition des élèves dans les classes (50 au plus par classe, deux formateurs), invitations avec la salle, les dates et un lien vers le formulaire d’organisation.</p></div></div>`;
     const lettre = n => String.fromCharCode(65 + n);
     const newE = () => { const y = new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0);
-      const e = {id: api.uid(), annee: String(y), classes: [], eleves: [], prefs: {}, max: X.MAX, lienMode: X.web().url ? 'sheet' : 'monbureau', questions: 'mrghc', presentation: 'sobre', limite: ''};
+      const e = {id: api.uid(), annee: String(y), classes: [], eleves: [], prefs: {}, max: X.MAX, lienMode: X.web().url ? 'sheet' : 'monbureau', onglet: (() => { let n = `Réponses ESP ${y}`, k = 2; while (D.ecoles.some(x => x.onglet === n)) n = `Réponses ESP ${y} (${k++})`; return n; })(), questions: 'mrghc', presentation: 'sobre', limite: ''};
       D.ecoles.push(e); st.id = e.id; save(); return e; };
     const addClasse = (e, o = {}) => { const C = {id: api.uid(), code: o.code || `${api.data.settings.circo?.code || 'Classe'} ${lettre(e.classes.length)}`, debut: o.debut || '', fin: o.fin || '', salle: o.salle || '', adresse: o.adresse || '', tel: o.tel || '', formateurs: o.formateurs?.length ? o.formateurs : [X.nomOf(api.data.settings.profil || {}) || '', '']}; e.classes.push(C); return C; };
     // ajoute ou complète un élève (même numéro d'identification ou même nom)
@@ -634,6 +638,8 @@ App.registerSkill({
       if (!r.eleves.length && !r.classes.length) return api.toast('Ce PDF ne ressemble pas à une feuille d’attributions de l’école (classes et élèves introuvables).', 'error');
       if (!e) e = newE();
       if (r.annee) e.annee = r.annee;
+      // onglet automatique pas encore utilisé : il prend l'année de la liste
+      if (r.annee && !e.webLu && /^Réponses ESP \d{4}( \(\d+\))?$/.test(e.onglet || '')) { let n = `Réponses ESP ${r.annee}`, k = 2; while (D.ecoles.some(x => x !== e && x.onglet === n)) n = `Réponses ESP ${r.annee} (${k++})`; e.onglet = n; }
       for (const K of r.classes) { const C = e.classes.find(c => X.N(c.code) === X.N(K.code)); if (C) Object.assign(C, {debut: K.debut || C.debut, fin: K.fin || C.fin, salle: K.salle || C.salle, adresse: K.adresse || C.adresse, tel: K.tel || C.tel, formateurs: K.formateurs.length ? K.formateurs : C.formateurs}); else addClasse(e, K); }
       let a = 0; for (const o of r.eleves) if (merge(e, o) === 'add') a++;
       const f = exclureFormateurs(e);
@@ -660,6 +666,7 @@ App.registerSkill({
       return;
     }
     E.classes ??= []; E.eleves ??= []; E.prefs ??= {};
+    E.onglet ??= 'Réponses ESP';   // écoles créées avant les onglets par école : l'onglet d'origine
     { const W = X.web(); if (E.webApp && !W.url) W.url = E.webApp; if (E.cleWeb && !W.cle) W.cle = E.cleWeb; if (W.url && !E.webApp) E.webApp = W.url; if (W.cle) E.cleWeb = W.cle; }
     const max = Number(E.max) || X.MAX, A = X.actifs(E), besoin = Math.max(1, Math.ceil(A.length / max));
     const nbC = C => A.filter(p => p.classe === C.id).length, sansC = A.filter(p => !E.classes.some(c => c.id === p.classe));
@@ -744,6 +751,8 @@ App.registerSkill({
             <label class="row small"><input type="radio" name="sLm" value="perso" ${E.lienMode === 'perso' ? 'checked' : ''}> Mon propre formulaire (Google Forms, Microsoft Forms…)</label></div>
           ${E.lienMode === 'perso' ? `<label class="field" style="margin:0"><span>Adresse du formulaire</span><input type="url" id="sLp" value="${api.esc(E.lienPerso || '')}" placeholder="https://…"></label>`
             : `${E.lienMode === 'sheet' ? `<div class="stack" style="gap:6px"><label class="field" style="margin:0"><span>Adresse de l’application web (Apps Script)</span><input type="url" id="sWeb" value="${api.esc(E.webApp || '')}" placeholder="https://script.google.com/macros/s/…/exec"></label>
+                <label class="field" style="margin:0"><span>Onglet de la feuille pour cette école</span><input type="text" id="sOng" value="${api.esc(E.onglet || '')}" placeholder="Réponses ESP ${api.esc(E.annee || '')}"></label>
+                <p class="small muted" style="margin:0">Chaque nouvelle école a son propre onglet, créé tout seul dans votre feuille à la première réponse. Changez le nom pour repartir sur un onglet vide (puis reproduisez les invitations : le nom est dans leurs liens).</p>
                 <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="sScript">${E.webApp ? 'Revoir l’installation' : 'Installer (une seule fois)…'}</button>${E.webApp ? '<button class="btn" id="sTest">Tester l’enregistrement</button>' : ''}</div></div>`
               : `<label class="field" style="margin:0"><span>Mail qui reçoit les réponses</span><input type="email" id="sMail" value="${api.esc(E.mail || '')}" placeholder="${api.esc(api.data.settings.profil?.email || 'votre adresse')}"></label>`}
               <div class="small"><span class="muted">Questions posées en plus de la présence, du portable et du mail :</span>
@@ -754,7 +763,7 @@ App.registerSkill({
           <p class="small muted" style="margin:0">Aucun mail n’est envoyé par l’application : vous remettez ou envoyez vous-même les invitations (par exemple aux CCA, triées par assemblée).</p></div>
         <div class="card stack"><strong>Réponses (${rep}/${A.length})</strong>
           <div class="small">${oui} présent${oui > 1 ? 's' : ''} confirmé${oui > 1 ? 's' : ''} · ${non} absent${non > 1 ? 's' : ''} · ${A.length - rep} sans réponse</div>
-          ${E.lienMode === 'sheet' ? `<p class="small muted" style="margin:0">Les réponses s’enregistrent dans votre feuille Google Sheets (onglet « Réponses ESP »). « Récupérer » les reporte ici : chaque réponse est rattachée à l’élève, son portable et son mail sont mis à jour.${E.webLu ? ` Dernière récupération : ${new Date(E.webLu).toLocaleString('fr-FR', {dateStyle: 'short', timeStyle: 'short'})}.` : ''}</p>`
+          ${E.lienMode === 'sheet' ? `<p class="small muted" style="margin:0">Les réponses s’enregistrent dans votre feuille Google Sheets (onglet « ${api.esc(E.onglet || 'Réponses ESP')} »). « Récupérer » les reporte ici : chaque réponse est rattachée à l’élève, son portable et son mail sont mis à jour.${E.webLu ? ` Dernière récupération : ${new Date(E.webLu).toLocaleString('fr-FR', {dateStyle: 'short', timeStyle: 'short'})}.` : ''}</p>`
             : '<p class="small muted" style="margin:0">Collez ici le texte des mails reçus (un ou plusieurs à la fois) : chaque réponse est rattachée à l’élève grâce à sa référence, et son portable et son mail sont mis à jour.</p>'}
           <div class="row" style="gap:6px;flex-wrap:wrap">${E.lienMode === 'sheet' ? `<button class="btn primary" id="sGet" ${E.webApp ? '' : 'disabled'}>↻ Récupérer les réponses</button><button class="btn" id="sDiag" ${E.webApp ? '' : 'disabled'} title="Vérifie le lien avec votre feuille Google et montre ce qu’elle contient">🔍 Diagnostic</button><button class="btn" id="sColle">Coller des réponses…</button>` : '<button class="btn primary" id="sColle">Coller des réponses…</button>'}<button class="btn" id="sList" ${E.classes.length ? '' : 'disabled'}>Listes des classes (PDF)</button></div></div></div>`;
 
@@ -859,7 +868,7 @@ App.registerSkill({
       save(); draw();
       if ($sheet) {
         try { await fetch(E.webApp, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'},
-            body: JSON.stringify({...o, ref: p.ident || p.id, nom: X.nomOf(p), classe: C?.code || '', remarques: [o.remarques, '(réponse saisie par le responsable)'].filter(Boolean).join(' ')})});
+            body: JSON.stringify({...o, onglet: E.onglet || '', ref: p.ident || p.id, nom: X.nomOf(p), classe: C?.code || '', remarques: [o.remarques, '(réponse saisie par le responsable)'].filter(Boolean).join(' ')})});
           api.toast('Réponse enregistrée, aussi dans votre feuille Google Sheets'); }
         catch (e) { api.toast('Réponse enregistrée dans Mon Bureau (la feuille Google n’a pas pu être jointe)', 'error'); }
       } else api.toast('Réponse enregistrée');
@@ -884,6 +893,7 @@ App.registerSkill({
     el.querySelectorAll('[name=sLm]').forEach(r => r.onchange = () => { E.lienMode = r.value; save(); draw(); });
     api.$('#sLp', el)?.addEventListener('change', e => { E.lienPerso = e.target.value.trim(); save(); });
     api.$('#sMail', el)?.addEventListener('change', e => { E.mail = e.target.value.trim(); save(); });
+    api.$('#sOng', el)?.addEventListener('change', e => { E.onglet = e.target.value.trim() || `Réponses ESP ${E.annee || ''}`.trim(); delete E.webVues; save(); draw(); api.toast(`Onglet « ${E.onglet} » : reproduisez les invitations pour que leurs liens l’utilisent.`); });
     api.$('#sWeb', el)?.addEventListener('change', e => { const v = e.target.value.trim();
       if (v && !/^https:\/\/script\.google(usercontent)?\.com\/.+\/exec$/.test(v)) api.toast('L’adresse doit commencer par https://script.google.com/macros/s/ et finir par /exec', 'error');
       E.webApp = v; X.web().url = v; save(); draw(); });
@@ -895,7 +905,7 @@ App.registerSkill({
           <li>Menu <b>Extensions › Apps Script</b>. Effacez le contenu affiché, puis collez le script ci-dessous (bouton « Copier le script ») et cliquez sur 💾 <b>Enregistrer</b>.</li>
           <li>Cliquez sur <b>Déployer › Nouveau déploiement</b>, roue dentée › <b>Application Web</b>. Exécuter en tant que : <b>Moi</b> ; Qui a accès : <b>Tout le monde</b>. Cliquez sur <b>Déployer</b> et acceptez les autorisations demandées par Google (c’est votre propre script).</li>
           <li>Copiez l’<b>URL de l’application Web</b> (elle finit par /exec) et collez-la dans Mon Bureau, champ « Adresse de l’application web ».</li>
-          <li>Cliquez sur « Tester l’enregistrement » : une ligne de test doit apparaître dans l’onglet « Réponses ESP » de votre feuille (vous pouvez l’effacer).</li></ol>
+          <li>Cliquez sur « Tester l’enregistrement » : une ligne de test doit apparaître dans l’onglet « ${api.esc(E.onglet || 'Réponses ESP')} » de votre feuille (vous pouvez l’effacer).</li></ol>
         <details ${E.webApp ? 'open' : ''}><summary><b>Script déjà installé ?</b> (par exemple après avoir supprimé et recréé l’école)</summary>
           <p style="margin:6px 0">Collez l’adresse /exec dans Mon Bureau. Puis, dans Apps Script, copiez la clé de la 3e ligne (<code>const CLE = '…';</code>, seulement les lettres et chiffres entre apostrophes) et collez-la ici : inutile de redéployer.</p>
           <label class="field" style="margin:0"><span>Clé de votre script</span><input type="text" id="scK" value="${api.esc(X.cleWeb(E))}" style="font-family:monospace"></label></details>
@@ -908,10 +918,10 @@ App.registerSkill({
     });
     api.$('#sTest', el)?.addEventListener('click', async () => {
       // compte les lignes avant et après l'envoi d'une ligne d'essai : seule une ligne réellement ajoutée prouve que l'enregistrement marche
-      const lire = async () => { const j = await (await fetch(`${E.webApp}?cle=${encodeURIComponent(X.cleWeb(E))}&t=${Date.now()}`, {cache: 'no-store'})).json(); if (j.erreur) throw new Error('clé'); return (j.lignes || []).length; };
+      const lire = async () => { const j = await (await fetch(`${E.webApp}?cle=${encodeURIComponent(X.cleWeb(E))}&onglet=${encodeURIComponent(E.onglet || '')}&t=${Date.now()}`, {cache: 'no-store'})).json(); if (j.erreur) throw new Error('clé'); return (j.lignes || []).length; };
       try { const n1 = await lire(); let rep = '';
-        try { rep = (await (await fetch(E.webApp, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test', remarques: 'ligne de test, vous pouvez l’effacer'})})).text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140); }
-        catch (e) { await fetch(E.webApp, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test'})}).catch(() => {}); rep = 'réponse illisible'; }
+        try { rep = (await (await fetch(E.webApp, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({onglet: E.onglet || '', ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test', remarques: 'ligne de test, vous pouvez l’effacer'})})).text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140); }
+        catch (e) { await fetch(E.webApp, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({onglet: E.onglet || '', ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test'})}).catch(() => {}); rep = 'réponse illisible'; }
         await new Promise(r => setTimeout(r, 1500));
         const n2 = await lire();
         if (n2 > n1) api.toast(`Tout fonctionne : une ligne de test vient d’être ajoutée à votre feuille (${n2 - 1} lignes).`);
@@ -926,19 +936,19 @@ App.registerSkill({
       if (ex) { const w = new URLSearchParams(l.split('#')[1] || '').get('w'); w === url ? ok('Les liens des invitations envoient bien les réponses à ce script') : ko(`Les liens des invitations ne pointent pas vers ce script (${api.esc(w || 'aucun')}).`); }
       if (E.eleves.some(p => p.envoye)) info('Si des invitations ont été produites <b>avant</b> que l’adresse du script soit enregistrée, leurs QR codes ne savent pas où enregistrer : produisez-les de nouveau.');
       try {
-        const r = await fetch(`${url}?cle=${encodeURIComponent(X.cleWeb(E))}&t=${Date.now()}`, {cache: 'no-store'}), txt = await r.text();
+        const r = await fetch(`${url}?cle=${encodeURIComponent(X.cleWeb(E))}&onglet=${encodeURIComponent(E.onglet || '')}&t=${Date.now()}`, {cache: 'no-store'}), txt = await r.text();
         let j = null; try { j = JSON.parse(txt); } catch (e) { /* page HTML */ }
         if (!j) ko(`Le script ne répond pas comme prévu (statut ${r.status}). Le plus souvent : déploiement avec « Qui a accès » autre que <b>Tout le monde</b>, ou script modifié sans « Nouvelle version » dans « Gérer les déploiements ».`);
         else if (j.erreur) ko('Le script répond, mais refuse la clé : la clé de Mon Bureau n’est pas celle du script. « Revoir l’installation » › « Script déjà installé ? » : collez la clé de la 3e ligne du script (const CLE = \'…\').');
         else {
           const [H, ...rows] = j.lignes || [];
-          ok(`Le script répond et accepte la clé : ${rows.length} ligne${rows.length > 1 ? 's' : ''} dans l’onglet « Réponses ESP »`);
+          ok(`Le script répond et accepte la clé : ${rows.length} ligne${rows.length > 1 ? 's' : ''} dans l’onglet « ${api.esc(E.onglet || 'Réponses ESP')} »`);
           // essai d'écriture : une ligne « TEST » est envoyée comme le ferait un formulaire, puis la feuille est relue
           let rep = '';
-          try { const pr = await fetch(url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test', remarques: 'diagnostic, vous pouvez effacer cette ligne'})}); rep = (await pr.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160); }
-          catch (e) { rep = 'réponse illisible (' + e.message + ')'; try { await fetch(url, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test', remarques: 'diagnostic'})}); } catch (e2) { /* rien */ } }
+          try { const pr = await fetch(url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({onglet: E.onglet || '', ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test', remarques: 'diagnostic, vous pouvez effacer cette ligne'})}); rep = (await pr.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160); }
+          catch (e) { rep = 'réponse illisible (' + e.message + ')'; try { await fetch(url, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({onglet: E.onglet || '', ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test', remarques: 'diagnostic'})}); } catch (e2) { /* rien */ } }
           await new Promise(res => setTimeout(res, 1500));
-          const j2 = await (await fetch(`${url}?cle=${encodeURIComponent(X.cleWeb(E))}&t=${Date.now()}`, {cache: 'no-store'})).json(), n2 = (j2.lignes || []).length - 1;
+          const j2 = await (await fetch(`${url}?cle=${encodeURIComponent(X.cleWeb(E))}&onglet=${encodeURIComponent(E.onglet || '')}&t=${Date.now()}`, {cache: 'no-store'})).json(), n2 = (j2.lignes || []).length - 1;
           if (n2 > rows.length) ok(`Le script enregistre bien : la ligne d’essai a été ajoutée (${n2} lignes maintenant). Les formulaires des élèves peuvent donc s’enregistrer.`);
           else ko(`Le script n’a pas enregistré la ligne d’essai (réponse : « ${api.esc(rep || 'vide')} »). Le plus souvent, la version déployée n’est pas celle du script affiché : dans Apps Script, collez le script de « Revoir l’installation », enregistrez, puis Déployer › Gérer les déploiements › ✏️ › Version : <b>Nouvelle version</b> › Déployer.`);
           if (!rows.length) ko('La feuille ne contient aucune réponse : les formulaires n’arrivent pas jusqu’au script. Vérifiez « Qui a accès : Tout le monde » (et non « Tout le monde disposant d’un compte Google »), puis faites un essai avec « Voir le formulaire ».');

@@ -57,7 +57,7 @@
     <pre id="txt"></pre>
     <button type="button" class="s" id="copy2">Copier le texte</button>
   </div>
-  <p class="muted" style="text-align:center;font-size:.75rem">Formulaire Mon Bureau · version 0.43.8</p>
+  <p class="muted" style="text-align:center;font-size:.75rem">Formulaire Mon Bureau · version 0.44.0</p>
 </main>
 <script>
 'use strict';
@@ -102,7 +102,7 @@ $('#intro').textContent = W ? 'Merci de compléter ces informations : elles serv
 if (W) { $('#go').textContent = 'Enregistrer mes réponses'; $('#copy').hidden = true; }
 function donnees() {
   const val = k => { const r = document.querySelector(`input[data-q="${k}"]:checked`) || document.querySelector(`input[type=text][data-q="${k}"]`); return r ? r.value.trim() : ''; };
-  return {ref: g('r').replace(/\s+/g, ''), nom: $('#nom').value.trim(), classe: g('c'), presence: (document.querySelector('input[name=presence]:checked') || {}).value || '', portable: $('#portable').value.trim(), mail: $('#mail').value.trim(),
+  return {onglet: g('t'), ref: g('r').replace(/\s+/g, ''), nom: $('#nom').value.trim(), classe: g('c'), presence: (document.querySelector('input[name=presence]:checked') || {}).value || '', portable: $('#portable').value.trim(), mail: $('#mail').value.trim(),
     manuel: val('m'), repas: val('r'), regime: val('g'), hebergement: val('h'), transport: val('c'), remarques: $('#remarques').value.trim(), raison: absent() ? $('#raison').value.trim() : ''};
 }
 const copier = async () => { try { await navigator.clipboard.writeText(texte()); alert('Réponses copiées : collez-les dans un mail.'); } catch (e) { $('#txt').textContent = texte(); $('#done').hidden = false; } };
