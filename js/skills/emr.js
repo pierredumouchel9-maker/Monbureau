@@ -256,7 +256,7 @@ App.registerSkill({
           <label class="field" style="margin:0" title="Même programme et mêmes formateurs, une seconde fois"><span>2e date (facultatif)</span><input type="date" data-sf="date2" value="${S.date2 || ''}"></label>
           <label class="field" style="margin:0;flex:1;min-width:240px"><span>Formateur A envoyé par la filiale (s’il y en a un)</span><input type="text" data-sf="formateurA" value="${api.esc(S.formateurA || '')}" placeholder="Prénom NOM — laisser vide sinon"></label>
           <button class="btn" data-auto title="Remplit les codes A/RC* et RC/An# selon qu’un formateur A a été envoyé ou non">Appliquer les codes A / RC</button></div>
-        <div class="table-wrap"><table class="list"><thead><tr><th>Heure</th><th>N°</th><th>Sujet</th><th style="text-align:right">Durée</th><th>Code</th><th>Formateur</th></tr></thead><tbody>
+        <div class="table-wrap"><table class="list zebra"><thead><tr><th>Heure</th><th>N°</th><th>Sujet</th><th style="text-align:right">Durée</th><th>Code</th><th>Formateur</th></tr></thead><tbody>
         ${S.parts.map((p, i) => p.type === 'groupe' ? `<tr><td></td><td></td><td colspan="4"><strong>${api.esc(p.titre)}</strong></td></tr>`
           : p.type !== 'sujet' ? `<tr class="muted"><td>${X.hFmt(p.heure)}</td><td></td><td colspan="2"${p.type === 'pause' ? ' style="font-weight:600"' : ''}>${api.esc(p.titre)} · ${p.duree} min</td><td></td><td></td></tr>`
           : `<tr data-i="${i}"><td>${X.hFmt(p.heure)}</td><td>${p.n}</td><td style="${p.groupe ? 'padding-left:22px' : ''}">${api.esc(p.titre)}${X.commune(E, S, p) ? ' <span class="pill" title="Partie commune aux deux sessions" style="background:#eef4fb">commune</span>' : ''}

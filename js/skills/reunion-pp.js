@@ -572,7 +572,7 @@ App.registerSkill({
           <p class="small muted" style="margin:0">D’après le statut du dernier cycle de chaque assemblée (Circonscription), à défaut la fiche S-21. Déménagements et décès exclus.</p></div>
       </div>
       <div class="card stack" style="margin-top:12px"><div class="row"><strong style="flex:1">Programme et orateurs</strong><span class="small muted">De ${X.fmtH(X.toMin(R.debut) ?? 570)} à ${X.fmtH(fin)} · Retours : ${R.items.filter(x => x.nom && x.retour && !X.isMe(x) && x.type !== 'cantique').length} / ${R.items.filter(x => x.nom && !X.isMe(x) && ['priere', 'discours', 'partie'].includes(x.type)).length} orateur(s) ont confirmé</span></div>
-        <div class="table-wrap"><table class="list" id="rTab"><tr><th>Heure</th><th>Type</th><th>Titre</th><th>Min.</th><th>Orateur</th><th title="Cochez quand l’orateur a confirmé qu’il sera présent et accepte de présenter son sujet">Retours</th><th>Assemblée</th><th>Interviews / démonstrations</th><th title="Participation de l’auditoire">Aud.</th><th>Répétition</th><th></th></tr>
+        <div class="table-wrap"><table class="list zebra" id="rTab"><tr><th>Heure</th><th>Type</th><th>Titre</th><th>Min.</th><th>Orateur</th><th title="Cochez quand l’orateur a confirmé qu’il sera présent et accepte de présenter son sujet">Retours</th><th>Assemblée</th><th>Interviews / démonstrations</th><th title="Participation de l’auditoire">Aud.</th><th>Répétition</th><th></th></tr>
         ${rows.map(({it, h}, i) => { const g = groups[it.id];
           return `<tr data-i="${i}" ${it.type === 'pause' ? 'style="background:var(--bg2,#f3f5f8)"' : ''}>
           <td style="white-space:nowrap;font-weight:600">${h === null ? '' : X.fmtH(h)}</td>
