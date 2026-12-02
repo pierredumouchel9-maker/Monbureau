@@ -5,7 +5,7 @@
 App.terr = (() => {
   const api = App.api;
   const store = () => api.moduleData('territoires', {analyses: {}});
-  const K = s => api.norm(String(s || '')).replace(/\bsaint\b/g, 'st').replace(/\b(\w+?)s\b/g, '$1').replace(/\s+/g, '');
+  const K = s => api.norm(String(s || '')).replace(/\b\d{5,6}\b/g, '').replace(/\bsaint\b/g, 'st').replace(/\b(\w+?)s\b/g, '$1').replace(/\s+/g, '');
   const zones = () => (store().zones ??= {});
   const zone = asm => { const Z = zones(), k = K(asm); return Z[k] || Object.values(Z).find(z => K(z.nom) === k) || null; };
   const nombre = s => +String(s || '').replace(/[\s  ]/g, '').replace(',', '.') || 0;
@@ -129,7 +129,14 @@ App.registerSkill({
     const S13 = App.s13, CATS = S13.CATS;
     const store = () => api.moduleData('territoires', {analyses: {}});
     const circ = () => api.moduleData('circonscription', {cycles: [], assemblees: [], fiches: {}});
-    const ckey = s => api.norm(s).replace(/\bst\b/g, 'saint').replace(/\s+/g, '');
+    // même assemblée écrite autrement : « CARENTAN », « Carentan (140137) », « SAINT LÖ », « Saint-Lô (500066) »
+    const ckey = s => api.norm(s).replace(/\b\d{5,6}\b/g, '').replace(/\bst\b/g, 'saint').replace(/\s+/g, '');
+    // analyses enregistrées sous deux écritures de la même assemblée : regroupées sous un seul nom
+    { const A = store().analyses, noms = new Map();
+      for (const a of [...(circ().assemblees || []), ...Object.keys(A)]) if (!noms.has(ckey(a))) noms.set(ckey(a), a);
+      let fus = false;
+      for (const k of Object.keys(A)) { const c = noms.get(ckey(k)); if (c && c !== k) { A[c] = [...(A[c] || []), ...A[k]].sort((x, y) => String(y.date || '').localeCompare(String(x.date || ''))).slice(0, 6); delete A[k]; fus = true; } }
+      if (fus) api.save(); }
     const asmList = () => { const m = new Map(); for (const a of [...(circ().assemblees || []), ...Object.keys(store().analyses), ...api.data.persons.map(p => p.assemblee).filter(Boolean)]) if (!/^groupe\b/i.test(a) && !m.has(ckey(a))) m.set(ckey(a), a); return [...m.values()].sort((a, b) => a.localeCompare(b, 'fr')); };
     const fr = iso => iso ? new Date(iso + (iso.length === 10 ? 'T00:00' : '')).toLocaleDateString('fr-FR') : '—';
     const pc = (a, b) => b ? Math.round(a / b * 100) + ' %' : '';
