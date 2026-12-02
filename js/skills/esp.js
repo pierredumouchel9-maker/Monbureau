@@ -300,7 +300,8 @@ App.esp = (() => {
     // modèle repris d'un PDF : sa mise en page est gardée telle quelle (pas de présentation appliquée)
     const exacte = E.lettreExacte && E.lettre;
     let src = exacte ? E.lettre : X.styleLetter(modele(E).replace(/<!--mf1-->/, '').replace(/ ?<img src="data:image[^>]+>/, ''), E.presentation || 'sobre');
-    if (exacte) { const sig = X.signature(); src = src.replace('<!--sig-->', sig ? ` <img src="${sig}" style="width:120pt">` : ''); }
+    // signature seule, en grand, à la place du nom tapé sous « Ton frère dans la foi » (le nom figure déjà dans la signature)
+    if (exacte) { const sig = X.signature(); if (sig) src = src.replace(/<p([^>]*)>((?:(?!<\/p>)[\s\S])*?)<!--sig-->((?:(?!<\/p>)[\s\S])*?)<\/p>/, `<p$1><img src="${sig}" style="width:${Number(E.sigTaille) || 190}pt"></p>`); else src = src.replace('<!--sig-->', ''); }
     if (!url) src = src.replace(para('esp_qr'), '').replace(para('esp_lien'), '');
     else {
       if (!exacte) src = src.replace(para('esp_lien'), (m, at, a, b) => `<p${at}>${a}<a href="{{esp_lien}}"><span style="font-size:8pt;color:#1f4e79">{{esp_lien}}</span></a>${b}</p>`);
@@ -743,7 +744,7 @@ App.registerSkill({
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;align-items:start">
         <div class="card stack"><strong>Invitation</strong>
           <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="sEdit">Modifier la lettre</button><button class="btn" id="sImpL" title="Une invitation en PDF (sa mise en page est reprise telle quelle), l’onglet « Masque vierge » de votre classeur ou une lettre Word">Importer mon modèle (PDF / Excel / Word)…</button>
-            ${E.lettreExacte ? '<span class="small muted">Mise en page de votre modèle PDF</span>' : ''}<select id="sPres" style="width:auto${E.lettreExacte ? ';display:none' : ''}">${Object.entries(App.reunionPP.PRESENTATIONS).map(([k, v]) => `<option value="${k}" ${k === (E.presentation || 'sobre') ? 'selected' : ''}>Présentation : ${api.esc(v.label || k)}</option>`).join('')}</select></div>
+            ${E.lettreExacte ? `<span class="small muted">Mise en page de votre modèle PDF</span><label class="row small" title="Largeur de la signature sous « Ton frère dans la foi »">Signature <input type="range" id="sSig" min="100" max="300" step="10" value="${Number(E.sigTaille) || 190}" style="width:110px"></label>` : ''}<select id="sPres" style="width:auto${E.lettreExacte ? ';display:none' : ''}">${Object.entries(App.reunionPP.PRESENTATIONS).map(([k, v]) => `<option value="${k}" ${k === (E.presentation || 'sobre') ? 'selected' : ''}>Présentation : ${api.esc(v.label || k)}</option>`).join('')}</select></div>
           <label class="field" style="margin:0"><span>Date limite de réponse</span><input type="date" id="sLim" value="${E.limite || ''}" style="width:auto"></label>
           <div class="field" style="margin:0"><span>Lien vers le formulaire d’organisation</span>
             <label class="row small"><input type="radio" name="sLm" value="sheet" ${E.lienMode === 'sheet' ? 'checked' : ''}> Formulaire Mon Bureau, réponses enregistrées dans votre Google Sheets : l’élève appuie sur « Enregistrer », sans mail <span class="pill">conseillé</span></label>
@@ -889,6 +890,7 @@ App.registerSkill({
     api.$('#sEdit', el).onclick = () => X.editLettre(E, draw);
     api.$('#sImpL', el).onclick = async () => { if (await X.importLettre(E)) draw(); };
     api.$('#sPres', el).onchange = e => { E.presentation = e.target.value; save(); };
+    api.$('#sSig', el)?.addEventListener('change', e => { E.sigTaille = +e.target.value; save(); api.toast(`Signature : ${E.sigTaille} pt de large (voyez le résultat avec « Aperçu »)`); });
     api.$('#sLim', el).onchange = e => { E.limite = e.target.value; save(); };
     el.querySelectorAll('[name=sLm]').forEach(r => r.onchange = () => { E.lienMode = r.value; save(); draw(); });
     api.$('#sLp', el)?.addEventListener('change', e => { E.lienPerso = e.target.value.trim(); save(); });
