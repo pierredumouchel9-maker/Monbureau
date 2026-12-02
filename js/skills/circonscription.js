@@ -1175,7 +1175,7 @@ App.circo = (() => {
       if (c.notes?.[name]) { need(30); txt('Remarque du cycle :', M, y - 8, {font: B, size: 8.5}); const ls = wrap(c.notes[name], R, 8.5, W - 2 * M - 90); ls.forEach((l, i) => txt(l, M + 90, y - 8 - i * 11, {size: 8.5})); y -= 10 + ls.length * 11; }
     }
     // territoire : population, principales communes, proclamateurs par habitant (Territoires S-13)
-    const z = App.terr?.zone(name), pc = c ? n(c.valeurs[name]?.procl) : null, prz = pc ? {n: pc, cycle: c.code} : App.terr?.procl(name);
+    const z = App.terr?.zone(name), prz = App.terr?.procl(name);
     if (z && (z.habitants || (z.communes || []).length)) {
       titre('Territoire de l’assemblée');
       const rt = z.habitants && prz ? App.terr.ratio(z.habitants, prz.n) : null;
@@ -1185,7 +1185,7 @@ App.circo = (() => {
       cases.forEach(([l, v], i) => { const x = M + i * (cw + 5); page.drawRectangle({x, y: y - 30, width: cw, height: 30, color: soft, borderColor: line, borderWidth: .5});
         txt(l, x + 6, y - 10, {size: 7.5, color: mute, w: cw - 12}); txt(v, x + 6, y - 24, {font: B, size: i === 2 ? 9.5 : 10.5, color: blue, w: cw - 12}); });
       y -= 36;
-      if (rt) { txt(`(${App.terr.fmt(z.habitants)} habitants ÷ ${prz.n} proclamateurs du cycle ${prz.cycle})`, M, y - 7, {size: 7.5, color: mute}); y -= 12; }
+      if (rt) { txt(`(${App.terr.fmt(z.habitants)} habitants ÷ ${prz.n} proclamateurs${prz.source === 'S-21' ? ' (S-21 validées)' : prz.source === 'liste' ? ' (liste)' : ''}, analyse du cycle ${prz.cycle})`, M, y - 7, {size: 7.5, color: mute}); y -= 12; }
       if ((z.communes || []).length) { const ls = wrap(z.communes.join(', '), R, 8.8, W - 2 * M - 135); need(6 + ls.length * 11);
         txt('Principales communes', M, y - 8, {font: B, size: 8.8}); ls.forEach((l, i) => txt(l, M + 135, y - 8 - i * 11, {size: 8.8})); y -= 6 + ls.length * 11; }
     }
@@ -2088,7 +2088,13 @@ App.circo = (() => {
     api.save(); return c.code;
   }
   const dernierCycle = () => sortedCycles().at(-1)?.code || null;
-  return {mount, IND, importFlow, parseCell, noteListChanges, setFonctions, dernierCycle};
+  // nombre de proclamateurs d'après l'étude des proclamateurs du cycle le plus récent qui en a une (S-21 validées, sinon la liste)
+  function proclEtude(asm) {
+    const S = store(), k = S.assemblees.find(a => api.norm(a).replace(/\bsaint\b/g, 'st').replace(/\s+/g, '') === api.norm(asm).replace(/\bsaint\b/g, 'st').replace(/\s+/g, '')) || asm;
+    for (const c of sortedCycles().reverse()) { const pc = proclCount(c, k); if (pc.liste) return {...pc, cycle: c.code}; }
+    return null;
+  }
+  return {mount, IND, importFlow, parseCell, noteListChanges, setFonctions, dernierCycle, proclEtude};
 })();
 
 App.registerSkill({

@@ -13,10 +13,11 @@ App.terr = (() => {
   // « 1 proclamateur pour 650 habitants »
   const ratio = (hab, procl) => hab > 0 && procl > 0 ? Math.round(hab / procl) : null;
   const ratioTxt = (hab, procl) => { const r = ratio(hab, procl); return r ? `1 proclamateur pour ${fmt(r)} habitants` : ''; };
-  // proclamateurs du dernier cycle (Circonscription)
+  // proclamateurs : étude des proclamateurs de l'assemblée (Circonscription, S-21 validées sinon la liste), sinon le tableau du cycle
   function procl(asm) {
+    try { const e = App.circo?.proclEtude?.(asm); if (e?.n) return e; } catch (err) { console.warn(err); }
     const C = api.data.modules.circonscription || {}, cy = [...(C.cycles || [])].sort((a, b) => String(a.code).localeCompare(String(b.code)));
-    for (const c of cy.reverse()) { const k = Object.keys(c.valeurs || {}).find(a => K(a) === K(asm)); const v = k ? nombre(c.valeurs[k].procl) : 0; if (v) return {n: v, cycle: c.code}; }
+    for (const c of cy.reverse()) { const k = Object.keys(c.valeurs || {}).find(a => K(a) === K(asm)); const v = k ? nombre(c.valeurs[k].procl) : 0; if (v) return {n: v, cycle: c.code, source: 'tableau'}; }
     return null;
   }
   async function lignesPdf(page) {
@@ -45,8 +46,30 @@ App.terr = (() => {
     }
     return out;
   }
-  async function lireDoc(blob) {
-    const pdf = await App.files.openPdf(blob), page = await pdf.getPage(1), L = await lignesPdf(page), leg = lireLegende(L), villes = {};
+  // noms des assemblées connues (Circonscription, annuaire) pour lire un tableau quelconque « assemblée … habitants »
+  const nomsAsm = () => [...new Set([...(api.data.modules.circonscription?.assemblees || []), ...api.data.persons.map(p => p.assemblee).filter(Boolean)])].filter(a => !/^groupe\b/i.test(a));
+  function lignesPopulation(textes) {
+    const noms = nomsAsm().map(n => ({n, k: api.norm(n).replace(/\bsaint\b/g, 'st')})).sort((a, b) => b.k.length - a.k.length), out = [];
+    for (const t of textes) {
+      const nt = api.norm(t).replace(/\bsaint\b/g, 'st'), a = noms.find(x => nt.startsWith(x.k + ' ') || nt === x.k); if (!a) continue;
+      const reste = t.slice(t.length - (t.length - a.n.length)).replace(/^[^\d]*/, ''), m = new RegExp(NB).exec(reste);
+      const v = m ? nombre(m[1]) : 0; if (v >= 500) out.push({nom: a.n, habitants: v});
+    }
+    return out;
+  }
+  async function lireTableur(blob, name) {
+    let rows = [];
+    if (/\.csv$/i.test(name || '')) rows = (await blob.text()).split(/\r?\n/).map(l => l.split(/[;\t]|,(?=\D)/));
+    else for (const sh of await App.files.readXlsx(blob)) rows = rows.concat(sh.rows);
+    const out = [], H = rows.findIndex(r => r.some(c => /assembl/i.test(String(c ?? ''))) && r.some(c => /habitant|population/i.test(String(c ?? ''))));
+    if (H >= 0) { const h = rows[H].map(c => api.norm(String(c ?? ''))), cA = h.findIndex(c => /assembl/.test(c)), cP = h.findIndex(c => /habitant|population/.test(c)), cK = h.findIndex(c => /km|superficie|surface/.test(c));
+      for (const r of rows.slice(H + 1)) { const nom = String(r[cA] ?? '').trim(), v = nombre(r[cP]); if (nom && v >= 500 && !/^total|^moyenne/i.test(nom)) out.push({nom, habitants: v, km2: cK >= 0 ? nombre(r[cK]) : 0}); } }
+    return out.length ? out : lignesPopulation(rows.map(r => r.map(c => String(c ?? '').trim()).filter(Boolean).join(' ')));
+  }
+  async function lireDoc(blob, name) {
+    if (/\.(xlsx|xlsm|csv)$/i.test(name || '') || /sheet|excel|csv/.test(blob.type || '')) return {leg: await lireTableur(blob, name), villes: {}};
+    const pdf = await App.files.openPdf(blob), page = await pdf.getPage(1), L = await lignesPdf(page), villes = {};
+    let leg = lireLegende(L); if (!leg.length) leg = lignesPopulation(L.map(l => l.txt));
     if (leg.some(r => r.num)) {
       // carte : couleur de la case de légende de chaque assemblée, puis couleur autour de chaque ville
       const vp = page.getViewport({scale: 2}), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
@@ -81,13 +104,15 @@ App.terr = (() => {
   }
   // lit tous les documents de la circonscription (Territoires S-13) et remplit les zones ; les communes saisies à la main sont gardées
   async function lireDocuments() {
-    const docs = api.docs.list({module: 'territoires', kind: 'circo-doc'}).filter(d => /pdf/.test(d.type || '') || /\.pdf$/i.test(d.name || ''));
+    // un document « population » passe en dernier : ses chiffres l'emportent sur ceux de la carte ou de l'analyse
+    const pop = d => /popul|habitant/i.test(`${d.titre || ''} ${d.name || ''}`);
+    const docs = api.docs.list({module: 'territoires', kind: 'circo-doc'}).filter(d => /pdf|sheet|excel|csv/.test(d.type || '') || /\.(pdf|xlsx|xlsm|csv)$/i.test(d.name || '')).sort((a, b) => pop(a) - pop(b));
     const Z = zones(); let n = 0;
     for (const d of docs) {
       const b = await api.docs.blob(d.id); if (!b) continue;
-      let r; try { r = await lireDoc(b); } catch (e) { console.warn(e); continue; }
+      let r; try { r = await lireDoc(b, d.name); } catch (e) { console.warn(e); continue; }
       for (const l of r.leg) { const k = K(l.nom), z = Z[k] ??= {nom: l.nom, communes: []};
-        if (l.habitants) z.habitants = l.habitants; if (l.km2) z.km2 = l.km2; z.source = d.titre || d.name; z.lu = new Date().toISOString(); n++;
+        if (l.habitants && !z.habManuel) { z.habitants = l.habitants; z.source = d.titre || d.name; } if (l.km2 && !z.kmManuel) z.km2 = l.km2; z.lu = new Date().toISOString(); n++;
         if (!z.communesManuel && r.villes[l.nom]) z.communes = [...new Set([...(z.communes || []), ...r.villes[l.nom]])]; }
     }
     api.save(); return n;
@@ -133,13 +158,13 @@ App.registerSkill({
         <p class="small muted" style="margin:8px 0 0">Catégories : ${CATS.map(c => `${c.e} ${c.l}`).join(' · ')} (sans date : ⚫). « 1 procl. pour » : habitants du territoire divisés par le nombre de proclamateurs du dernier cycle.</p></div>
         <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Population et principales communes du territoire</strong>
           <button class="btn" id="tPop" title="Lit la carte et l’analyse des territoires ajoutées ci-dessous">↻ Lire la carte et l’analyse</button></div>
-          <p class="small muted" style="margin:6px 0">Population lue dans la carte ou l’analyse des territoires ; principales communes : villes de la carte situées dans le territoire de l’assemblée. Tout reste modifiable (communes séparées par des virgules).</p>
+          <p class="small muted" style="margin:6px 0">Population lue dans les documents ci-dessous (un document dont le nom contient « population » l’emporte : PDF, Excel ou CSV avec une colonne Assemblée et une colonne Habitants) ; proclamateurs : analyse des assemblées (étude des proclamateurs du dernier cycle, S-21 validées) ; principales communes : villes de la carte situées dans le territoire de l’assemblée. Tout reste modifiable (communes séparées par des virgules).</p>
           <div class="table-wrap"><table class="list"><thead><tr><th>Assemblée</th><th style="text-align:right">Habitants</th><th style="text-align:right">km²</th><th>Principales communes</th><th style="text-align:right">1 proclamateur pour</th></tr></thead><tbody>
           ${list.map(a => { const z = App.terr.zone(a) || {}, pr = App.terr.procl(a), rt = pr ? App.terr.ratio(z.habitants, pr.n) : null;
             return `<tr data-z="${api.esc(a)}"><td><strong>${api.esc(a)}</strong></td><td style="text-align:right"><input type="text" inputmode="numeric" data-zk="habitants" value="${z.habitants ? App.terr.fmt(z.habitants) : ''}" style="width:90px;text-align:right"></td>
               <td style="text-align:right"><input type="text" inputmode="numeric" data-zk="km2" value="${z.km2 ? App.terr.fmt(z.km2) : ''}" style="width:70px;text-align:right"></td>
               <td><input type="text" data-zk="communes" value="${api.esc((z.communes || []).join(', '))}" placeholder="ex. Vire Normandie, Souleuvre-en-Bocage" style="min-width:260px;width:100%"></td>
-              <td style="text-align:right;white-space:nowrap">${rt ? `<strong>${App.terr.fmt(rt)}</strong> habitants<div class="small muted">${pr.n} procl. (${api.esc(pr.cycle)})</div>` : '<span class="muted small">—</span>'}</td></tr>`; }).join('')}</tbody></table></div></div>
+              <td style="text-align:right;white-space:nowrap">${rt ? `<strong>${App.terr.fmt(rt)}</strong> habitants<div class="small muted" title="${pr.source === 'S-21' ? 'S-21 validées dans l’étude des proclamateurs' : pr.source === 'liste' ? 'proclamateurs de la liste (aucune S-21 pointée)' : 'tableau du cycle'}">${pr.n} procl. · ${pr.source === 'tableau' ? 'cycle' : 'analyse'} ${api.esc(pr.cycle)}</div>` : '<span class="muted small">—</span>'}${z.source ? `<div class="small muted">pop. : ${api.esc(z.source)}</div>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>
         <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Documents de la circonscription</strong>
           <button class="btn" id="tDocAdd">+ Ajouter un document (PDF, image)…</button></div>
           ${cdocs().length ? `<div class="table-wrap" style="margin-top:8px"><table class="list"><tbody>${cdocs().map(d => `<tr data-cd="${d.id}"><td style="width:28px;font-size:1.2rem">${/image/.test(d.type) ? '🖼️' : '🗺️'}</td>
@@ -152,16 +177,16 @@ App.registerSkill({
       for (const tr of api.$$('[data-z]', el)) for (const i of api.$$('[data-zk]', tr)) i.addEventListener('change', () => {
         const Z = App.terr.zones(), k = App.terr.K(tr.dataset.z), z = App.terr.zone(tr.dataset.z) || (Z[k] = {nom: tr.dataset.z, communes: []});
         if (i.dataset.zk === 'communes') { z.communes = i.value.split(/[,;]+/).map(x => x.trim()).filter(Boolean); z.communesManuel = true; }
-        else z[i.dataset.zk] = +i.value.replace(/[^\d]/g, '') || 0;
+        else { z[i.dataset.zk] = +i.value.replace(/[^\d]/g, '') || 0; z[i.dataset.zk === 'km2' ? 'kmManuel' : 'habManuel'] = !!z[i.dataset.zk]; if (i.dataset.zk === 'habitants') z.source = 'saisie'; }
         api.save(); home(); });
       api.$('#tDocAdd', el).addEventListener('click', async () => {
-        const file = await api.pickFile('.pdf,application/pdf,image/*'); if (!file) return;
+        const file = await api.pickFile('.pdf,application/pdf,image/*,.xlsx,.xlsm,.csv'); if (!file) return;
         await api.docs.add(file, {module: 'territoires', kind: 'circo-doc', titre: file.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ')});
         api.save(); home(); api.toast('Document ajouté : vous pouvez supprimer le fichier de votre ordinateur si vous le souhaitez.');
         try { if (await App.terr.lireDocuments()) { home(); api.toast('Population et communes du territoire lues dans le document.'); } } catch (e) { console.warn(e); } });
       for (const tr of api.$$('[data-cd]', el)) { const d = cdocs().find(x => x.id === tr.dataset.cd);
         api.$('[data-ct]', tr).onchange = e => { api.data.docs[d.id].titre = e.target.value.trim() || d.name; api.save(); };
-        api.$('[data-cv]', tr).onclick = () => voir(d);
+        api.$('[data-cv]', tr).onclick = async () => { if (/pdf|image/.test(d.type || '') || /\.pdf$/i.test(d.name)) return voir(d); const b = await api.docs.blob(d.id); if (b) api.download(d.name, b); };
         api.$('[data-cdl]', tr).onclick = async () => { const b = await api.docs.blob(d.id); if (b) api.download(d.name, b); else api.toast('Document pas encore reçu sur cet appareil.', 'error'); };
         api.$('[data-cx]', tr).onclick = async () => { if (!await api.confirm('Retirer', `Retirer « ${d.titre || d.name} » ?`, 'Retirer', true)) return; await api.docs.remove(d.id); home(); }; }
       api.$('#tImp', el).addEventListener('click', () => { const a = api.$('#tAsm', el).value; if (!a) return api.toast('Choisissez d’abord l’assemblée', 'error'); importS13(a); });
