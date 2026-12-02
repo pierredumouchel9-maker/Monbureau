@@ -57,6 +57,7 @@
     <pre id="txt"></pre>
     <button type="button" class="s" id="copy2">Copier le texte</button>
   </div>
+  <p class="muted" style="text-align:center;font-size:.75rem">Formulaire Mon Bureau · version 0.43.6</p>
 </main>
 <script>
 'use strict';
@@ -110,9 +111,14 @@ $('#f').onsubmit = e => {
   if (W === 'apercu') { $('#msg').textContent = 'Aperçu : le script Google n’est pas encore installé, rien n’a été enregistré. Pour les élèves, ce bouton enregistrera la réponse.'; return; }
   if (W) {
     $('#go').disabled = true; $('#go').textContent = 'Enregistrement…';
-    fetch(W, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(donnees())})
-      .then(() => { $('#f').hidden = true; $('#saved').hidden = false; scrollTo(0, 0); })
-      .catch(() => { $('#go').disabled = false; $('#go').textContent = 'Réessayer'; $('#msg').textContent = 'L’enregistrement n’a pas abouti (connexion internet ?). Réessayez dans un instant.'; $('#copy').hidden = false; });
+    const corps = JSON.stringify(donnees()), fini = () => { $('#f').hidden = true; $('#saved').hidden = false; scrollTo(0, 0); };
+    const echec = t => { $('#go').disabled = false; $('#go').textContent = 'Réessayer'; $('#msg').textContent = t; $('#copy').hidden = false; };
+    // envoi avec accusé de réception : le script répond « ok » quand la ligne est écrite dans la feuille
+    fetch(W, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: corps})
+      .then(r => r.text()).then(t => { if (/^ok/.test(t.trim())) fini(); else echec('La feuille n’a pas accepté la réponse (' + t.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) + '). Prévenez le responsable de l’école.'); })
+      .catch(() => // réponse illisible par le navigateur : second envoi sans accusé de réception
+        fetch(W, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: corps}).then(fini)
+          .catch(() => echec('L’enregistrement n’a pas abouti (connexion internet ?). Réessayez dans un instant.')));
     return;
   }
   const t = texte(), to = g('m');

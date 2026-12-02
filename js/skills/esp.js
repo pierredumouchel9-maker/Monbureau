@@ -928,6 +928,14 @@ App.registerSkill({
         else {
           const [H, ...rows] = j.lignes || [];
           ok(`Le script répond et accepte la clé : ${rows.length} ligne${rows.length > 1 ? 's' : ''} dans l’onglet « Réponses ESP »`);
+          // essai d'écriture : une ligne « TEST » est envoyée comme le ferait un formulaire, puis la feuille est relue
+          let rep = '';
+          try { const pr = await fetch(url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test', remarques: 'diagnostic, vous pouvez effacer cette ligne'})}); rep = (await pr.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160); }
+          catch (e) { rep = 'réponse illisible (' + e.message + ')'; try { await fetch(url, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test', remarques: 'diagnostic'})}); } catch (e2) { /* rien */ } }
+          await new Promise(res => setTimeout(res, 1500));
+          const j2 = await (await fetch(`${url}?cle=${encodeURIComponent(X.cleWeb(E))}&t=${Date.now()}`, {cache: 'no-store'})).json(), n2 = (j2.lignes || []).length - 1;
+          if (n2 > rows.length) ok(`Le script enregistre bien : la ligne d’essai a été ajoutée (${n2} lignes maintenant). Les formulaires des élèves peuvent donc s’enregistrer.`);
+          else ko(`Le script n’a pas enregistré la ligne d’essai (réponse : « ${api.esc(rep || 'vide')} »). Le plus souvent, la version déployée n’est pas celle du script affiché : dans Apps Script, collez le script de « Revoir l’installation », enregistrez, puis Déployer › Gérer les déploiements › ✏️ › Version : <b>Nouvelle version</b> › Déployer.`);
           if (!rows.length) ko('La feuille ne contient aucune réponse : les formulaires n’arrivent pas jusqu’au script. Vérifiez « Qui a accès : Tout le monde » (et non « Tout le monde disposant d’un compte Google »), puis faites un essai avec « Voir le formulaire ».');
           const col = Object.fromEntries((H || []).map((h, i) => [X.N(h), i]));
           if (!('ref' in col) || !('nom' in col)) ko(`Colonnes inattendues : ${api.esc((H || []).join(' | '))}`);
