@@ -444,7 +444,7 @@ function doGet(e) {
     const {PDFDocument, StandardFonts, rgb} = window.PDFLib, doc = await PDFDocument.create(), R = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
     const T = s => App.pdf.clean(String(s ?? '')), W = 841.89, H = 595.28, M = 32;
     const fit = (s, f, sz, w) => { s = T(s); while (s.length > 1 && f.widthOfTextAtSize(s, sz) > w) s = s.slice(0, -2) + '…'; return s; };
-    const cols = [['N°', 22], ['Élève', 140], ['Assemblée', 110], ['Portable', 80], ['Mail', 130], ['Présence', 50], ['Manuel', 62], ['Repas', 62], ['Héberg.', 46], ['Transport', 34]];
+    const cols = [['N°', 22], ['Élève', 135], ['Fonction', 52], ['Assemblée', 100], ['Portable', 72], ['Mail', 110], ['Présence', 50], ['Manuel', 62], ['Repas', 62], ['Héberg.', 46], ['Transport', 34]];
     const cw = W - 2 * M - cols.slice(0, -1).reduce((t, c) => t + c[1], 0); cols.at(-1)[1] = cw;
     const abr = s => String(s || '').replace(/^Version /, '').replace(/^Je prendrai le repas sur place$/, 'sur place').replace(/^J’apporterai mon repas$/, 'apporte').replace(/^Je n’ai pas besoin.*/, 'non').replace(/^J’aurais besoin.*/, 'OUI')
       .replace(/^Je viens par mes propres moyens$/, 'seul').replace(/^Je peux proposer.*/, 'propose covoit.').replace(/^Je cherche.*/, 'cherche covoit.');
@@ -454,7 +454,7 @@ function doGet(e) {
       const head = () => {
         page.drawText(T(`École pour le service de pionnier ${E.annee || ''} — Classe ${libC(C)}`), {x: M, y: y - 14, size: 14, font: B, color: rgb(.12, .25, .4)}); y -= 20;
         page.drawText(T(`${datesTxt(C.debut, C.fin)} · ${lieuTxt(C)}${C.adresse ? ', ' + C.adresse : ''}`), {x: M, y: y - 10, size: 9.5, font: R}); y -= 13;
-        page.drawText(T(`Formateurs : ${formateursTxt(C) || '—'} · ${L.length} élèves (${fr} frère${fr > 1 ? 's' : ''}, ${L.length - fr} sœur${L.length - fr > 1 ? 's' : ''}) · ${L.filter(p => presence(p) === 'oui').length} présences confirmées`), {x: M, y: y - 10, size: 9.5, font: R}); y -= 20;
+        page.drawText(T(`Formateurs : ${formateursTxt(C) || '—'} · ${L.length} élèves (${fr} frère${fr > 1 ? 's' : ''}, ${L.length - fr} sœur${L.length - fr > 1 ? 's' : ''}) · ${((a, b) => `${a} ancien${a > 1 ? 's' : ''}, ${b} assistant${b > 1 ? 's' : ''}`)(L.filter(p => fonction(p) === 'Ancien').length, L.filter(p => fonction(p) === 'Assistant').length)} · ${L.filter(p => presence(p) === 'oui').length} présences confirmées`), {x: M, y: y - 10, size: 9.5, font: R}); y -= 20;
         let x = M; for (const [h, w] of cols) { page.drawText(T(h), {x: x + 2, y: y - 9, size: 8.5, font: B}); x += w; }
         page.drawLine({start: {x: M, y: y - 13}, end: {x: W - M, y: y - 13}, thickness: .6, color: rgb(.5, .55, .6)}); y -= 17;
       };
@@ -462,8 +462,8 @@ function doGet(e) {
       L.forEach((p, i) => {
         if (y < M + 14) { page = doc.addPage([W, H]); y = H - M; head(); }
         if (i % 2) page.drawRectangle({x: M, y: y - 11.5, width: W - 2 * M, height: 13, color: rgb(.95, .96, .98)});
-        const pr = presence(p), vals = [i + 1, `${p.civ || ''} ${nomOf(p)}`.trim(), p.asm, tel(p), mail(p), pr === 'oui' ? 'oui' : pr === 'non' ? 'NON' : p.rep ? '?' : '—', abr(p.rep?.manuel), abr(p.rep?.repas), abr(p.rep?.hebergement), abr(p.rep?.transport)];
-        let x = M; cols.forEach(([, w], k) => { page.drawText(fit(vals[k], R, 8.5, w - 4), {x: x + 2, y: y - 8.5, size: 8.5, font: k === 1 ? B : R, color: k === 5 && pr === 'non' ? rgb(.75, .1, .1) : rgb(.12, .13, .16)}); x += w; });
+        const pr = presence(p), vals = [i + 1, `${p.civ || ''} ${nomOf(p)}`.trim(), fonction(p), p.asm, tel(p), mail(p), pr === 'oui' ? 'oui' : pr === 'non' ? 'NON' : p.rep ? '?' : '—', abr(p.rep?.manuel), abr(p.rep?.repas), abr(p.rep?.hebergement), abr(p.rep?.transport)];
+        let x = M; cols.forEach(([, w], k) => { page.drawText(fit(vals[k], R, 8.5, w - 4), {x: x + 2, y: y - 8.5, size: 8.5, font: k === 1 || (k === 2 && vals[2]) ? B : R, color: k === 6 && pr === 'non' ? rgb(.75, .1, .1) : rgb(.12, .13, .16)}); x += w; });
         y -= 13;
         const extra = [p.rep?.raison && pr === 'non' && `Absence : ${p.rep.raison}`, p.rep?.regime && `Repas : ${p.rep.regime}`, p.rep?.remarques && `Remarques : ${p.rep.remarques}`].filter(Boolean).join(' · ');
         if (extra) { page.drawText(fit(extra, R, 7.5, W - 2 * M - 30), {x: M + 24, y: y - 7, size: 7.5, font: R, color: rgb(.35, .38, .45)}); y -= 10; }
