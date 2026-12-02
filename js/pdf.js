@@ -116,6 +116,8 @@ App.pdf = (() => {
               const rest = document.createElement('div'); for (const c of [...li.childNodes].slice([...li.childNodes].indexOf(first) + 1)) rest.appendChild(c.cloneNode(true)); walk(rest, ind + bs.ind + 18, lbs.size || bs.size || dsz); }
             else { collect(li, {}, runs); blocks.push({align: alignOf(li), size: lbs.size || bs.size || dsz, runs, indent: ind + bs.ind + 18, bullet: ch.tagName === 'OL' ? n + '.' : '•', bg: lbs.bg, before: lbs.before}); }
           }
+        } else if (ch.nodeType === 1 && ch.hasAttribute && ch.hasAttribute('data-cote')) {
+          const [g, d] = [...ch.children]; blocks.push({cote: toPt(ch.getAttribute('data-cote')) || 120, left: g ? toBlocks(g.outerHTML) : [], right: d ? toBlocks(d.outerHTML) : [], before: toPt(ch.style.marginTop)});
         } else if (ch.nodeType === 1 && BLOCK.test(ch.tagName)) {
           const bs = blockStyle(ch);
           const hasBlockChild = [...ch.children].some(c => BLOCK.test(c.tagName) || c.tagName === 'UL' || c.tagName === 'OL');
@@ -153,8 +155,14 @@ App.pdf = (() => {
     let page = doc.addPage([W, H]), y = H - MT;
     const newPage = () => { page = doc.addPage([W, H]); y = H - MT; };
 
-    for (const blk of toBlocks(html)) {
-      const size = blk.size, indent = blk.indent || 0, width = maxW - indent;
+    // deux colonnes côte à côte (<div data-cote="largeur gauche en pt"><div>gauche</div><div>droite</div></div>), ex. QR code et signature
+    async function drawBlocks(blocks, X0, W0) {
+    for (const blk of blocks) {
+      if (blk.cote) { const y0 = y, p0 = page; await drawBlocks(blk.left, X0, blk.cote); const yL = y, pL = page;
+        page = p0; y = y0; await drawBlocks(blk.right, X0 + blk.cote + 12, W0 - blk.cote - 12);
+        if (pL !== page) { if (doc.getPages().indexOf(pL) > doc.getPages().indexOf(page)) { page = pL; y = yL; } } else y = Math.min(y, yL);
+        continue; }
+      const size = blk.size, indent = blk.indent || 0, width = W0 - indent;
       // Découpe en morceaux (mots, espaces, images, blancs de tabulation) en conservant la mise en forme
       const lines = [[]]; let lineW = 0; const cells = [];
       const push = p => {
@@ -185,14 +193,14 @@ App.pdf = (() => {
       const blockH = lines.reduce((a, l) => a + lhOf(l), 0);
       y -= blk.before || 0;
       if ((blk.bg || blk.box) && y - blockH < M && blockH < H - 2 * M) newPage();
-      if (blk.bg || blk.box) page.drawRectangle({x: M + indent - 3, y: y - blockH - 2, width: width + 6, height: blockH + 3, ...(blk.bg ? {color: col(blk.bg)} : {}), ...(blk.box ? {borderColor: col(blk.box), borderWidth: .8} : {})});
+      if (blk.bg || blk.box) page.drawRectangle({x: X0 + indent - 3, y: y - blockH - 2, width: width + 6, height: blockH + 3, ...(blk.bg ? {color: col(blk.bg)} : {}), ...(blk.box ? {borderColor: col(blk.box), borderWidth: .8} : {})});
       for (let li = 0; li < lines.length; li++) {
         const line = lines[li], lh = lhOf(line), base = Math.max(size, ...line.map(p => p.sz || size));
         if (y - lh < M) newPage();
         const total = line.reduce((s, p) => s + p.w, 0);
-        let x = M + indent;
+        let x = X0 + indent;
         if (blk.align === 'center') x += (width - total) / 2; else if (blk.align === 'right') x += width - total;
-        if (li === 0 && blk.bullet) { if (blk.bullet === '•') page.drawCircle({x: M + indent - 11, y: y - base * .68, size: base * .26, color: col()}); else page.drawText(blk.bullet, {x: M + indent - 16, y: y - base, size, font: fonts.r, color: col()}); }
+        if (li === 0 && blk.bullet) { if (blk.bullet === '•') page.drawCircle({x: X0 + indent - 11, y: y - base * .68, size: base * .26, color: col()}); else page.drawText(blk.bullet, {x: X0 + indent - 16, y: y - base, size, font: fonts.r, color: col()}); }
         let gap = 0;
         if (blk.align === 'justify' && li < lines.length - 1 && !line.hard) { const spaces = line.filter(p => p.text === ' ').length; if (spaces) gap = (width - total) / spaces; }
         line.forEach((p, k) => {
@@ -206,9 +214,11 @@ App.pdf = (() => {
         });
         y -= lh;
       }
-      if (blk.rule) { const ry = serre ? y - size * .12 : y + size * .1; page.drawLine({start: {x: M + indent, y: ry}, end: {x: M + indent + width, y: ry}, thickness: .8, color: col(blk.ruleColor)}); if (serre) y -= size * .3; }
+      if (blk.rule) { const ry = serre ? y - size * .12 : y + size * .1; page.drawLine({start: {x: X0 + indent, y: ry}, end: {x: X0 + indent + width, y: ry}, thickness: .8, color: col(blk.ruleColor)}); if (serre) y -= size * .3; }
       y -= size * AFTER; // espace après le paragraphe
     }
+    }
+    await drawBlocks(toBlocks(html), M, maxW);
     return doc.save();
   }
 

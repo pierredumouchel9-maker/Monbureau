@@ -9,6 +9,8 @@ App.fields.register('esp', 'École des pionniers', [
   {key: 'esp_salle', label: 'Salle du Royaume'}, {key: 'esp_adresse', label: 'Adresse de la salle'}, {key: 'esp_tel', label: 'Téléphone de la salle'},
   {key: 'esp_formateurs', label: 'Formateurs de la classe'}, {key: 'esp_limite', label: 'Date limite de réponse'}, {key: 'esp_lien', label: 'Lien du formulaire'},
   {key: 'esp_qr', label: 'QR code du formulaire'}, {key: 'esp_frere_soeur', label: 'Frère / Sœur'}, {key: 'esp_cher', label: 'Cher / Chère'},
+  {key: 'esp_dates_court', label: 'Dates courtes (du 10 au 15 août 2026)'}, {key: 'esp_formateurs_ab', label: 'Formateurs (formateur A – formateur B)'},
+  {key: 'esp_adresse_ligne', label: 'Adresse sur une ligne (rue - CP VILLE)'}, {key: 'esp_assemblee_maj', label: 'Assemblée (en capitales)'},
   {key: 'esp_invite', label: 'invité / invitée'}, {key: 'esp_pionnier', label: 'pionnier / pionnière'}, {key: 'esp_circo', label: 'Circonscription'}
 ], ({esp}) => esp ? App.esp.values(esp.E, esp.p) : {});
 
@@ -27,6 +29,11 @@ App.esp = (() => {
     return A.getMonth() === B.getMonth() ? `du ${wd(A)} ${j(A)} au ${wd(B)} ${j(B)} ${mo(B)} ${B.getFullYear()}` : `du ${wd(A)} ${j(A)} ${mo(A)} au ${wd(B)} ${j(B)} ${mo(B)} ${B.getFullYear()}`;
   }
   const PETITS = /^(de|du|des|la|le|les|sur|sous|en|et|aux?|d|l)$/;
+  function datesCourt(a, b) {
+    if (!a) return ''; const A = dt(a), B = dt(b || a), j = d => d.getDate() === 1 ? '1er' : d.getDate(), mo = d => d.toLocaleDateString('fr-FR', {month: 'long'});
+    if (!b || a === b) return `le ${j(A)} ${mo(A)} ${A.getFullYear()}`;
+    return A.getMonth() === B.getMonth() && A.getFullYear() === B.getFullYear() ? `du ${j(A)} au ${j(B)} ${mo(B)} ${B.getFullYear()}` : `du ${j(A)} ${mo(A)} au ${j(B)} ${mo(B)} ${B.getFullYear()}`;
+  }
   const title = s => String(s || '').toLowerCase().replace(/(^|[\s\-'’])(\p{L}+)/gu, (m, a, w, i) => a + (i && PETITS.test(w) ? w : w[0].toUpperCase() + w.slice(1)));
   const nomOf = p => [p.prenom, (p.nom || '').toUpperCase()].filter(Boolean).join(' ');
   const soeur = p => /^(mme|mlle|melle|s(œ|oe)ur|s)\b/i.test(p.civ || '');
@@ -281,17 +288,22 @@ App.esp = (() => {
     const C = p ? classeOf(E, p) : E.classes[0], s = p ? soeur(p) : false;
     return {esp_annee: E.annee || '', esp_classe: C ? libC(C) : '', esp_dates: C ? datesTxt(C.debut, C.fin) : '', esp_debut: C ? longDate(C.debut) : '', esp_fin: C ? longDate(C.fin) : '',
       esp_lieu: lieuTxt(C), esp_salle: C?.salle ? title(C.salle) : '', esp_adresse: C?.adresse || '', esp_tel: C?.tel || '', esp_formateurs: formateursTxt(C),
-      esp_limite: longDate(E.limite), esp_lien: p ? lien(E, p) : '', esp_qr: '', esp_frere_soeur: s ? 'Sœur' : 'Frère', esp_cher: s ? 'Chère' : 'Cher', esp_invite: s ? 'invitée' : 'invité', esp_pionnier: s ? 'pionnière' : 'pionnier', esp_circo: App.circoNom ? App.circoNom() : ''};
+      esp_limite: longDate(E.limite), esp_dates_court: C ? datesCourt(C.debut, C.fin) : '',
+      esp_formateurs_ab: (C?.formateurs || []).map(f => String(f).replace(/\s*\([^)]*\)\s*$/, '').trim()).filter(Boolean).map((f, i) => `${f} (formateur ${'AB'[i] || i + 1})`).join(' – '),
+      esp_adresse_ligne: String(C?.adresse || '').replace(/,\s*/g, ' - ').replace(/(\d{5})\s+(.+)$/, (m, cp, v) => `${cp} ${v.toUpperCase()}`), esp_assemblee_maj: p ? String(p.asm || '').toUpperCase() : '', esp_lien: p ? lien(E, p) : '', esp_qr: '', esp_frere_soeur: s ? 'Sœur' : 'Frère', esp_cher: s ? 'Chère' : 'Cher', esp_invite: s ? 'invitée' : 'invité', esp_pionnier: s ? 'pionnière' : 'pionnier', esp_circo: App.circoNom ? App.circoNom() : ''};
   }
   const para = k => new RegExp(`<p([^>]*)>((?:(?!</p>)[\\s\\S])*?)\\{\\{\\s*${k}\\s*\\}\\}((?:(?!</p>)[\\s\\S])*?)</p>`, 'g');
   async function lettreBytes(E, p) {
     const X = App.reunionPP, url = lien(E, p);
-    let src = X.styleLetter(modele(E).replace(/<!--mf1-->/, '').replace(/ ?<img src="data:image[^>]+>/, ''), E.presentation || 'sobre');
+    // modèle repris d'un PDF : sa mise en page est gardée telle quelle (pas de présentation appliquée)
+    const exacte = E.lettreExacte && E.lettre;
+    let src = exacte ? E.lettre : X.styleLetter(modele(E).replace(/<!--mf1-->/, '').replace(/ ?<img src="data:image[^>]+>/, ''), E.presentation || 'sobre');
+    if (exacte) { const sig = X.signature(); src = src.replace('<!--sig-->', sig ? ` <img src="${sig}" style="width:120pt">` : ''); }
     if (!url) src = src.replace(para('esp_qr'), '').replace(para('esp_lien'), '');
     else {
-      src = src.replace(para('esp_lien'), (m, at, a, b) => `<p${at}>${a}<span style="font-size:8pt;color:#1f4e79">{{esp_lien}}</span>${b}</p>`);
+      if (!exacte) src = src.replace(para('esp_lien'), (m, at, a, b) => `<p${at}>${a}<span style="font-size:8pt;color:#1f4e79">{{esp_lien}}</span>${b}</p>`);
       let qr = ''; try { qr = App.qr.png(url, {module: 6, marge: 2, niveau: 'L'}); } catch (e) { console.warn(e); }
-      src = src.replace(para('esp_qr'), qr ? `<p style="text-align:center"><img src="${qr}" style="width:100pt"></p>` : '');
+      src = src.replace(para('esp_qr'), qr ? `<p style="text-align:${exacte ? 'left' : 'center'}"><img src="${qr}" style="width:${exacte ? 105 : 100}pt"></p>` : '');
     }
     const prs = person(p) || {}, vals = App.fields.values({person: {...prs, prenom: p.prenom, nom: p.nom, assemblee: p.asm, civilite: soeur(p) ? 'Sœur' : 'Frère'}, esp: {E, p}});
     let bytes = await X.onePage(App.pdf.merge(src, vals), `École des pionniers — ${nomOf(p)}`);
@@ -301,6 +313,86 @@ App.esp = (() => {
     return bytes;
   }
   const lettreNom = (E, p) => App.pdf.fileName(`ESP ${E.annee || ''} - ${(classeOf(E, p) || {}).code || 'sans classe'} - ${p.asm || ''} - ${p.nom} ${p.prenom}`) + '.pdf';
+  /* Lettre d'invitation en PDF (par exemple exportée d'Excel) : la mise en page est reprise telle quelle — position des lignes,
+     tailles, gras et italique, puces, retraits, encadré de confirmation, lien et QR code à côté de la formule de fin —
+     et les informations propres à un élève ou à une classe deviennent des champs. */
+  async function pdfToLettre(file) {
+    const doc = await App.files.openPdf(file), page = await doc.getPage(1);
+    await page.getOperatorList();
+    const tc = await page.getTextContent(), {width: PW, height: PH} = page.getViewport({scale: 1});
+    const fontOf = n => { try { return page.commonObjs.get(n)?.name || ''; } catch (e) { return ''; } };
+    const its = tc.items.filter(i => i.str !== undefined && i.str !== '').map(i => { const f = fontOf(i.fontName);
+      return {t: i.str, x: i.transform[4], y: i.transform[5], sz: Math.round(Math.hypot(i.transform[0], i.transform[1]) * 2) / 2, w: i.width, b: /bold|black|heavy|semibold/i.test(f), i: /italic|oblique/i.test(f), puce: /^[⚫●•▪]️?$/.test(i.str.trim())}; });
+    const puces = its.filter(i => i.puce), mots = its.filter(i => !i.puce);
+    // lignes
+    const lines = [];
+    for (const it of mots.sort((a, b) => b.y - a.y || a.x - b.x)) { let L = lines.find(l => Math.abs(l.y - it.y) < 2.5); if (!L) lines.push(L = {y: it.y, it: []}); L.it.push(it); }
+    lines.sort((a, b) => b.y - a.y);
+    for (const L of lines) {
+      L.it.sort((a, b) => a.x - b.x); L.runs = [];
+      for (const it of L.it) { const r = L.runs.at(-1), gap = r ? it.x - r.x2 : 0, sp = r && gap > it.sz * .15 && !/\s$/.test(r.t) && !/^\s/.test(it.t) ? ' ' : '';
+        if (r && r.b === it.b && r.i === it.i && r.sz === it.sz) { r.t += sp + it.t; r.x2 = it.x + it.w; } else { if (r && sp) r.t += ' '; L.runs.push({t: it.t, b: it.b, i: it.i, sz: it.sz, x2: it.x + it.w}); } }
+      L.runs = L.runs.reduce((acc, r) => { if (!r.t.trim()) { if (acc.length) acc.at(-1).t += ' '; } else acc.push(r); return acc; }, []);
+      if (L.runs[0]) L.runs[0].t = L.runs[0].t.replace(/^\s+/, '');
+      L.x0 = L.it.find(i => i.t.trim())?.x ?? L.it[0].x; L.x1 = Math.max(...L.it.map(i => i.x + i.w)); L.sz = Math.max(...L.it.map(i => i.sz));
+      L.txt = L.runs.map(r => r.t).join('').replace(/\s+/g, ' ').trim();
+      L.puce = puces.some(b => b.x < L.x0 && b.x > L.x0 - 25 && L.y - b.y >= -4.5 && L.y - b.y < 6);
+    }
+    const G = Math.min(...lines.map(l => l.x0)), D = Math.max(...lines.map(l => l.x1)), xPuce = Math.min(...lines.filter(l => l.puce).map(l => l.x0), 1e9);
+    // paragraphes
+    const paras = [];
+    for (const L of lines.filter(l => l.txt)) {
+      const P = paras.at(-1), prev = P?.lines.at(-1);
+      const suite = P && !L.puce && prev.y - L.y < L.sz * 1.55 && prev.x1 > D - 60 && Math.abs(L.x0 - P.lines[0].x0) < 8 + (P.puce ? 0 : 70);
+      if (suite) P.lines.push(L); else paras.push({lines: [L], puce: L.puce});
+    }
+    const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const runHtml = (r, sz) => { let h = esc(r.t); if (r.b) h = `<b>${h}</b>`; if (r.i) h = `<i>${h}</i>`; return r.sz && Math.abs(r.sz - sz) > .4 ? `<span style="font-size:${r.sz}pt">${h}</span>` : h; };
+    const txtOf = P => P.lines.map(l => l.txt).join(' ').replace(/- /g, '-');
+    let prevY = PH - 36, iLieu = -1, iBox = -1, iLien = -1, iFoi = -1;
+    const out = paras.map((P, k) => {
+      const L0 = P.lines[0], sz = L0.sz, t = txtOf(P), runs = P.lines.flatMap((l, j) => j ? [...(/-$/.test(P.lines[j - 1].txt) ? [] : [{t: ' '}]), ...l.runs] : l.runs);
+      const mt = Math.max(0, (prevY - L0.y) - sz * 1.17 * (k ? 1 : 0)); prevY = P.lines.at(-1).y;
+      const ind = Math.max(0, L0.x0 - G), st = [];
+      let align = 'left';
+      if (P.lines.length === 1 && L0.x1 > D - 4 && L0.x0 > PW / 2) align = 'right';
+      else if (P.lines.length === 1 && !P.puce && xPuce < 1e9 && Math.abs((L0.x0 + L0.x1) / 2 - (xPuce + D) / 2) < 12 && L0.x0 > xPuce + 20) align = 'center';
+      else if (P.lines.length > 1 && P.lines.slice(0, -1).every(l => l.x1 > D - 30)) align = 'justify';
+      if (align === 'right') st.push('text-align:right'); else if (align === 'center') st.push(`text-align:center;margin-left:${(xPuce - G).toFixed(0)}pt`);
+      else { if (align === 'justify') st.push('text-align:justify'); if (ind > 3) st.push(`margin-left:${(P.puce ? ind - 18 + 18 : ind).toFixed(0)}pt`); }
+      if (mt > 2) st.push(`margin-top:${mt.toFixed(1)}pt`);
+      if (Math.abs(sz - 11) > .4) st.push(`font-size:${sz}pt`);
+      let html = runs.map(r => r.t === ' ' ? ' ' : runHtml(r, sz)).join('');
+      // champs
+      if (k === 0 && align === 'right') st.push('border-bottom:1px solid #000;font-weight:bold');
+      if (/^Le\s+(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)?\s*\d/i.test(t)) html = 'Le {{date_jour_complet}}';
+      if (/^Objet\s*:/i.test(t)) { html = html.replace(/(du|le)\s+\d{1,2}(er)?\s+(?:[a-zéû]+\s+)?(?:au\s+\d{1,2}(er)?\s+)?[a-zéû]+\s+\d{4}/i, '{{esp_dates_court}}'); st.push('color:#c00000'); }
+      if (/^(A|À)\s*:\s*(Frère|Sœur|Soeur|F\.|S\.)\s/i.test(t)) html = `<b>${esc(t.match(/^(A|À)/)[0])} : {{esp_frere_soeur}} {{prenom}} {{nom}}</b>`;
+      if (/^Assembl[ée]e\s*:/i.test(t)) html = '<b>Assemblée : {{esp_assemblee_maj}}</b>';
+      if (/^Formateurs?\s*:/i.test(t)) html = html.replace(/(Formateurs?\s*:(?:<\/[bi]>)*\s*)([\s\S]*)$/i, (m, a, rest) => `${a}${/<b>/.test(rest) ? '<b>' : ''}${/<i>/.test(rest) ? '<i>' : ''}{{esp_formateurs_ab}}${/<i>/.test(rest) ? '</i>' : ''}${/<b>/.test(rest) ? '</b>' : ''}`);
+      if (/^Les cours auront lieu/i.test(t)) { iLieu = k; html = /<b>[^<]*salle[^<]*<\/b>/i.test(html) ? html.replace(/<b>[^<]*salle[^<]*?(\s*)<\/b>/i, (m, sp) => `<b>{{esp_lieu}}</b>${sp ? ' ' : ''}`) : html.replace(/(dans la\s+)[^:]+/i, '$1{{esp_lieu}} '); }
+      else if (iLieu === k - 1 && /\b\d{5}\b/.test(t)) html = '{{esp_adresse_ligne}}';
+      if (/^Je te remercie de me confirmer/i.test(t)) { iBox = k; st.push('background-color:#dbe5f1;border:1px solid #000;text-align:justify'); html = html.replace(/(<b>)?[\w.+-]+@[\w-]+\.[\w.]*[\w](\s*)(<\/b>)?/, (m, a, sp) => `<span style="color:#c00000"><b>{{exp_email}}</b></span>${sp ? ' ' : ''}`); }
+      if (/^https?:\/\//.test(t)) { iLien = k; html = '<span style="color:#1f5fbf;text-decoration:underline;font-size:8pt">{{esp_lien}}</span>'; }
+      if (/^(Ton frère|Ta sœur) dans la foi/i.test(t)) iFoi = k;
+      if (iFoi >= 0 && iFoi === k - 1 && t.length < 40) html = `<i>${esc(t)}</i><!--sig-->`;
+      if (/^Au CCA\b/i.test(t)) html = html.replace(/Au CCA/, '<u>Au CCA</u>');
+      return {html: `<p${st.length ? ` style="${st.join(';')}"` : ''}>${html}</p>`, x0: L0.x0, puce: P.puce};
+    });
+    // formule de fin décalée vers la droite après le lien : QR code à gauche
+    const firstR = iLien >= 0 ? out.findIndex((o, k) => k > iLien && o.x0 > G + 60) : -1;
+    let lastR = firstR < 0 ? -1 : out.findIndex((o, k) => k > firstR && o.x0 < G + 60) - 1; if (firstR >= 0 && lastR < firstR) lastR = out.length - 1;
+    const html = []; let ul = null;
+    out.forEach((o, k) => {
+      if (k >= firstR && k <= lastR && firstR >= 0) { if (k === firstR) html.push({cote: [], w: Math.max(80, o.x0 - G - 12)}); html.at(-1).cote.push(o.html.replace(/margin-left:[\d.]+pt;?/, '')); ul = null; return; }
+      if (o.puce) { if (!ul) { ul = []; html.push(ul); } ul.push(o.html.replace(/^<p([^>]*)>/, (m, at) => `<li${at.replace(/margin-left:[\d.]+pt;?/, '')}>`).replace(/<\/p>$/, '</li>')); return; }
+      ul = null; html.push(o.html);
+      if (k === iLien && firstR < 0) html.push('<p>{{esp_qr}}</p>');
+    });
+    const parts = html.map(h => Array.isArray(h) ? `<ul style="margin-left:${(xPuce - G - 18).toFixed(0)}pt">${h.join('')}</ul>`
+      : h.cote ? `<div data-cote="${h.w.toFixed(0)}pt" style="margin-top:6pt"><div><p style="text-align:left">{{esp_qr}}</p></div><div>${h.cote.join('')}</div></div>` : h);
+    return `<div data-serre data-marge="${G.toFixed(0)}" data-marge-haut="${(PH - lines[0].y - lines[0].sz).toFixed(0)}">${parts.join('\n')}</div>`;
+  }
   // Masque d'invitation d'un classeur Excel (onglet « Masque vierge ») ou lettre Word
   function masqueToHtml(rows) {
     const out = []; let skipZoom = false;
@@ -331,9 +423,11 @@ App.esp = (() => {
     return out.map(h => h || '<p><br></p>').join('').replace(/(<p><br><\/p>){2,}/g, '<p><br></p>');
   }
   async function importLettre(E) {
-    const file = await api.pickFile('.xlsm,.xlsx,.docx'); if (!file) return false;
+    const file = await api.pickFile('.pdf,.xlsm,.xlsx,.docx'); if (!file) return false;
     try {
-      if (/\.docx$/i.test(file.name)) E.lettre = await App.files.docxToHtml(file);
+      delete E.lettreExacte;
+      if (/\.pdf$/i.test(file.name)) { E.lettre = await pdfToLettre(file); E.lettreExacte = true; }
+      else if (/\.docx$/i.test(file.name)) E.lettre = await App.files.docxToHtml(file);
       else {
         const sheets = await App.files.readXlsx(file), sh = sheets.find(s => /masque|invitation|lettre/i.test(s.name)) || sheets.find(s => s.rows.some(r => r.some(c => /«.*»/.test(String(c ?? '')))));
         if (!sh) { api.toast('Aucun onglet de lettre (« Masque vierge ») dans ce classeur.', 'error'); return false; }
@@ -361,7 +455,7 @@ App.esp = (() => {
         api.$('#sF', b).addEventListener('change', e => { const k = e.target.value; if (!k) return; api.$('#sEd', b).focus(); document.execCommand('insertHTML', false, chips(`{{${k}}}`) + '&nbsp;'); e.target.value = ''; });
       }});
     if (r === null || r === undefined) return;
-    if (r === 'reset') delete E.lettre; else E.lettre = r;
+    if (r === 'reset') { delete E.lettre; delete E.lettreExacte; } else E.lettre = r;
     api.save(); redraw();
   }
 
@@ -611,8 +705,8 @@ App.registerSkill({
 
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;align-items:start">
         <div class="card stack"><strong>Invitation</strong>
-          <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="sEdit">Modifier la lettre</button><button class="btn" id="sImpL" title="Onglet « Masque vierge » de votre classeur de publipostage, ou lettre Word">Importer mon modèle (Excel / Word)…</button>
-            <select id="sPres" style="width:auto">${Object.entries(App.reunionPP.PRESENTATIONS).map(([k, v]) => `<option value="${k}" ${k === (E.presentation || 'sobre') ? 'selected' : ''}>Présentation : ${api.esc(v.label || k)}</option>`).join('')}</select></div>
+          <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="sEdit">Modifier la lettre</button><button class="btn" id="sImpL" title="Une invitation en PDF (sa mise en page est reprise telle quelle), l’onglet « Masque vierge » de votre classeur ou une lettre Word">Importer mon modèle (PDF / Excel / Word)…</button>
+            ${E.lettreExacte ? '<span class="small muted">Mise en page de votre modèle PDF</span>' : ''}<select id="sPres" style="width:auto${E.lettreExacte ? ';display:none' : ''}">${Object.entries(App.reunionPP.PRESENTATIONS).map(([k, v]) => `<option value="${k}" ${k === (E.presentation || 'sobre') ? 'selected' : ''}>Présentation : ${api.esc(v.label || k)}</option>`).join('')}</select></div>
           <label class="field" style="margin:0"><span>Date limite de réponse</span><input type="date" id="sLim" value="${E.limite || ''}" style="width:auto"></label>
           <div class="field" style="margin:0"><span>Lien vers le formulaire d’organisation</span>
             <label class="row small"><input type="radio" name="sLm" value="sheet" ${E.lienMode === 'sheet' ? 'checked' : ''}> Formulaire Mon Bureau, réponses enregistrées dans votre Google Sheets : l’élève appuie sur « Enregistrer », sans mail <span class="pill">conseillé</span></label>
