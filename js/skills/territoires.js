@@ -1,4 +1,100 @@
 'use strict';
+/* Population et communes du territoire de chaque assemblée (modules.territoires.zones), lues dans les documents de la circonscription :
+   carte des territoires (légende : habitants, km² ; villes repérées sur la carte, attribuées à l'assemblée dont la couleur les entoure)
+   et analyse des territoires (habitants, km²). Les principales communes restent modifiables à la main. */
+App.terr = (() => {
+  const api = App.api;
+  const store = () => api.moduleData('territoires', {analyses: {}});
+  const K = s => api.norm(String(s || '')).replace(/\bsaint\b/g, 'st').replace(/\b(\w+?)s\b/g, '$1').replace(/\s+/g, '');
+  const zones = () => (store().zones ??= {});
+  const zone = asm => { const Z = zones(), k = K(asm); return Z[k] || Object.values(Z).find(z => K(z.nom) === k) || null; };
+  const nombre = s => +String(s || '').replace(/[\s  ]/g, '').replace(',', '.') || 0;
+  const fmt = n => Math.round(n).toLocaleString('fr-FR');
+  // « 1 proclamateur pour 650 habitants »
+  const ratio = (hab, procl) => hab > 0 && procl > 0 ? Math.round(hab / procl) : null;
+  const ratioTxt = (hab, procl) => { const r = ratio(hab, procl); return r ? `1 proclamateur pour ${fmt(r)} habitants` : ''; };
+  // proclamateurs du dernier cycle (Circonscription)
+  function procl(asm) {
+    const C = api.data.modules.circonscription || {}, cy = [...(C.cycles || [])].sort((a, b) => String(a.code).localeCompare(String(b.code)));
+    for (const c of cy.reverse()) { const k = Object.keys(c.valeurs || {}).find(a => K(a) === K(asm)); const v = k ? nombre(c.valeurs[k].procl) : 0; if (v) return {n: v, cycle: c.code}; }
+    return null;
+  }
+  async function lignesPdf(page) {
+    const tc = await page.getTextContent(), L = [];
+    for (const i of tc.items.filter(i => i.str && i.str.trim()).sort((a, b) => b.transform[5] - a.transform[5] || a.transform[4] - b.transform[4])) {
+      let l = L.find(l => Math.abs(l.y - i.transform[5]) < 2); if (!l) L.push(l = {y: i.transform[5], it: []}); l.it.push({t: i.str, x: i.transform[4], w: i.width, h: Math.hypot(i.transform[2], i.transform[3])});
+    }
+    // une « ligne » = morceau de texte continu : deux blocs sur la même hauteur mais éloignés (carte et légende) sont séparés
+    const out = [];
+    for (const l of L) { l.it.sort((a, b) => a.x - b.x); let seg = null;
+      for (const i of l.it) { if (!seg || i.x - (seg.it.at(-1).x + seg.it.at(-1).w) > 30) out.push(seg = {y: l.y, it: []}); seg.it.push(i); } }
+    for (const l of out) l.txt = l.it.map(i => i.t).join(' ').replace(/\s+/g, ' ').trim();
+    return out.sort((a, b) => b.y - a.y || a.it[0].x - b.it[0].x);
+  }
+  const NB = '(\\d{1,3}(?:[\\s\\u00a0\\u202f]\\d{3})*)';
+  // une ligne « 12 CHERBOURG 134 800 1 091 » (légende de la carte) ou « CHERBOURG 134 800 13,2 % 1 091 124 … » (analyse)
+  function lireLegende(L0) {
+    // colonnes de chiffres d'un tableau (habitants, km²…) : rattachées au nom qui les précède sur la même ligne
+    const L = []; for (const l of L0) { const p = L.at(-1); if (p && Math.abs(p.y - l.y) < 2 && /^[\d\s\u00a0\u202f,.%]+$/.test(l.txt) && /[A-Z]/.test(p.txt)) { p.txt += ' ' + l.txt; p.it = p.it.concat(l.it); } else L.push({...l}); }
+    const out = [];
+    for (const l of L) {
+      let m = new RegExp(`^(\\d{1,2}) ([A-ZÀ-Ý' -]{3,}?) ${NB} ${NB}$`).exec(l.txt);
+      if (m) { out.push({num: +m[1], nom: m[2].trim(), habitants: nombre(m[3]), km2: nombre(m[4]), x: l.it[0].x, y: l.y, h: l.it[0].h}); continue; }
+      m = new RegExp(`^([A-ZÀ-Ý][A-ZÀ-Ý' -]{2,}?) ${NB} [\\d,]+ % (\\d{1,3}(?:[\\s\\u00a0\\u202f]\\d{3})?) \\d+ (?:urbain|mixte|rural)\\b`).exec(l.txt);
+      if (m && !/^total|^moyenne/i.test(m[1])) out.push({nom: m[1].trim(), habitants: nombre(m[2]), km2: nombre(m[3])});
+    }
+    return out;
+  }
+  async function lireDoc(blob) {
+    const pdf = await App.files.openPdf(blob), page = await pdf.getPage(1), L = await lignesPdf(page), leg = lireLegende(L), villes = {};
+    if (leg.some(r => r.num)) {
+      // carte : couleur de la case de légende de chaque assemblée, puis couleur autour de chaque ville
+      const vp = page.getViewport({scale: 2}), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+      const g = cv.getContext('2d', {willReadFrequently: true}); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+      await page.render({canvasContext: g, viewport: vp}).promise;
+      const px = (x, y) => { const [cx, cy] = vp.convertToViewportPoint(x, y); const d = g.getImageData(Math.round(cx), Math.round(cy), 1, 1).data; return [d[0], d[1], d[2]]; };
+      const clair = c => c[0] > 245 && c[1] > 245 && c[2] > 245, sombre = c => c[0] + c[1] + c[2] < 240;
+      const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      // case de couleur à gauche du numéro : la couleur la plus fréquente (les bords adoucis sont ignorés)
+      const legC = leg.filter(r => r.num).map(r => { const n = {};
+        for (let dx = 5; dx <= 20; dx++) { const c = px(r.x - dx, r.y + r.h * .35); if (!clair(c) && !sombre(c)) n[c.join()] = (n[c.join()] || 0) + 1; }
+        const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0]; return best && best[1] >= 3 ? {...r, c: best[0].split(',').map(Number)} : null; }).filter(Boolean);
+      const yLeg = Math.min(...leg.filter(r => r.num).map(r => r.y)) - 20, xLeg = Math.min(...leg.filter(r => r.num).map(r => r.x)) - 30;
+      for (const l of L) {
+        // libellés de villes : mots en minuscules accentuées, hors légende, titres et notes
+        const groupes = []; for (const it of l.it) { const gpe = groupes.at(-1); if (gpe && it.x - gpe.x2 < 6) { gpe.t += ' ' + it.t; gpe.x2 = it.x + it.w; } else groupes.push({t: it.t, x: it.x, x2: it.x + it.w}); }
+        for (const gp of groupes) {
+          const t = gp.t.replace(/\s+/g, ' ').trim();
+          if (!/^[A-ZÀ-Ý][a-zà-ÿ'’-]/.test(t) || t.split(' ').length > 4 || /[:·()\d]/.test(t) || (gp.x >= xLeg && l.y <= yLeg + 40 && l.y >= Math.min(...leg.map(r => r.y || 0)) - 5)) continue;
+          if (/^(Carte|Encart|Limites|Points|Mon Bureau|Assembl|Habitants|Circonscription|Les |Caen :)/.test(t)) continue;
+          // couleurs autour du point de la ville (à gauche du nom) : la plus fréquente parmi celles de la légende
+          const votes = {};
+          for (const [dx, dy] of [[-4, 7], [-4, -5], [-10, 1], [2, 8], [2, -6], [-12, 7], [-12, -5], [8, 9]]) {
+            const c = px(gp.x + dx, l.y + dy); if (clair(c) || sombre(c)) continue;
+            const best = legC.map(r => ({r, d: dist(r.c, c)})).sort((a, b) => a.d - b.d)[0]; if (best && best.d < 40) votes[best.r.nom] = (votes[best.r.nom] || 0) + 1; }
+          const gagnant = Object.entries(votes).sort((a, b) => b[1] - a[1])[0];
+          if (gagnant) (villes[gagnant[0]] ??= []).includes(t) || villes[gagnant[0]].push(t);
+        }
+      }
+    }
+    return {leg, villes};
+  }
+  // lit tous les documents de la circonscription (Territoires S-13) et remplit les zones ; les communes saisies à la main sont gardées
+  async function lireDocuments() {
+    const docs = api.docs.list({module: 'territoires', kind: 'circo-doc'}).filter(d => /pdf/.test(d.type || '') || /\.pdf$/i.test(d.name || ''));
+    const Z = zones(); let n = 0;
+    for (const d of docs) {
+      const b = await api.docs.blob(d.id); if (!b) continue;
+      let r; try { r = await lireDoc(b); } catch (e) { console.warn(e); continue; }
+      for (const l of r.leg) { const k = K(l.nom), z = Z[k] ??= {nom: l.nom, communes: []};
+        if (l.habitants) z.habitants = l.habitants; if (l.km2) z.km2 = l.km2; z.source = d.titre || d.name; z.lu = new Date().toISOString(); n++;
+        if (!z.communesManuel && r.villes[l.nom]) z.communes = [...new Set([...(z.communes || []), ...r.villes[l.nom]])]; }
+    }
+    api.save(); return n;
+  }
+  return {zone, zones, K, ratio, ratioTxt, procl, fmt, lireDocuments, lireDoc};
+})();
+
 /* Territoires S-13 : analyse automatique des relevés d'attribution de territoire (procédure de Pierre, voir js/s13.js).
    Le PDF importé est gardé chiffré (documents de l'assemblée, type « s13 ») ; les résultats sont dans modules.territoires. */
 App.registerSkill({
@@ -28,22 +124,41 @@ App.registerSkill({
       el.innerHTML = `<div class="page-head"><div><h1>🗺️ Territoires S-13</h1><p>Importez le relevé S-13 d’une assemblée (PDF) : chaque territoire est classé selon sa date la plus récente.</p></div>
         <div class="row"><select id="tAsm"><option value="">Assemblée…</option>${list.map(a => `<option>${api.esc(a)}</option>`).join('')}</select>
         <button class="btn primary" id="tImp">Importer un S-13 (PDF)</button><button class="btn" id="tMan" title="S-13 remplis à la main : tapez directement le résultat de l’analyse (nombre de territoires par catégorie)">✍️ Saisir le résultat</button></div></div>
-        <div class="card"><div class="table-wrap"><table class="list"><thead><tr><th>Assemblée</th><th>Analyse du</th><th style="text-align:right">Territoires</th>${CATS.map(c => `<th style="text-align:right" title="${c.l}">${c.e}</th>`).join('')}<th style="text-align:right">⚫ %</th><th style="min-width:140px"></th></tr></thead><tbody>
-        ${list.map(a => { const r = (A[a] || [])[0];
+        <div class="card"><div class="table-wrap"><table class="list"><thead><tr><th>Assemblée</th><th>Analyse du</th><th style="text-align:right">Territoires</th>${CATS.map(c => `<th style="text-align:right" title="${c.l}">${c.e}</th>`).join('')}<th style="text-align:right">⚫ %</th><th style="min-width:140px"></th><th style="text-align:right" title="Population du territoire (carte ou analyse des territoires)">Habitants</th><th style="text-align:right" title="Habitants du territoire ÷ proclamateurs du dernier cycle">1 procl. pour</th></tr></thead><tbody>
+        ${list.map(a => { const r = (A[a] || [])[0], z = App.terr.zone(a), pr = App.terr.procl(a), rt = z && pr ? App.terr.ratio(z.habitants, pr.n) : null;
+          const popTd = `<td style="text-align:right">${z?.habitants ? App.terr.fmt(z.habitants) : '<span class="muted">—</span>'}</td><td style="text-align:right;white-space:nowrap" title="${pr ? `${pr.n} proclamateurs (cycle ${api.esc(pr.cycle)})` : 'Proclamateurs du dernier cycle inconnus'}">${rt ? `<strong>${App.terr.fmt(rt)}</strong> hab.` : '<span class="muted">—</span>'}</td>`;
           return `<tr data-open="${api.esc(a)}" style="cursor:pointer"><td><strong>${api.esc(a)}</strong></td>${r ? `<td>${fr(r.date)}</td><td style="text-align:right">${r.total}</td>${CATS.map(c => `<td style="text-align:right">${r.counts[c.k] ?? '<span class="muted">—</span>'}</td>`).join('')}<td style="text-align:right"><strong>${pc(r.counts.p12, r.total)}</strong></td><td>${bar(r)}</td>`
-            : `<td colspan="${CATS.length + 4}" class="muted small">Pas encore analysé</td>`}</tr>`; }).join('') || `<tr><td colspan="${CATS.length + 5}" class="muted">Aucune assemblée : importez d’abord les listes dans l’annuaire ou la circonscription.</td></tr>`}
+            : `<td colspan="${CATS.length + 4}" class="muted small">Pas encore analysé</td>`}${popTd}</tr>`; }).join('') || `<tr><td colspan="${CATS.length + 7}" class="muted">Aucune assemblée : importez d’abord les listes dans l’annuaire ou la circonscription.</td></tr>`}
         </tbody></table></div>
-        <p class="small muted" style="margin:8px 0 0">Catégories : ${CATS.map(c => `${c.e} ${c.l}`).join(' · ')} (sans date : ⚫).</p></div>
+        <p class="small muted" style="margin:8px 0 0">Catégories : ${CATS.map(c => `${c.e} ${c.l}`).join(' · ')} (sans date : ⚫). « 1 procl. pour » : habitants du territoire divisés par le nombre de proclamateurs du dernier cycle.</p></div>
+        <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Population et principales communes du territoire</strong>
+          <button class="btn" id="tPop" title="Lit la carte et l’analyse des territoires ajoutées ci-dessous">↻ Lire la carte et l’analyse</button></div>
+          <p class="small muted" style="margin:6px 0">Population lue dans la carte ou l’analyse des territoires ; principales communes : villes de la carte situées dans le territoire de l’assemblée. Tout reste modifiable (communes séparées par des virgules).</p>
+          <div class="table-wrap"><table class="list"><thead><tr><th>Assemblée</th><th style="text-align:right">Habitants</th><th style="text-align:right">km²</th><th>Principales communes</th><th style="text-align:right">1 proclamateur pour</th></tr></thead><tbody>
+          ${list.map(a => { const z = App.terr.zone(a) || {}, pr = App.terr.procl(a), rt = pr ? App.terr.ratio(z.habitants, pr.n) : null;
+            return `<tr data-z="${api.esc(a)}"><td><strong>${api.esc(a)}</strong></td><td style="text-align:right"><input type="text" inputmode="numeric" data-zk="habitants" value="${z.habitants ? App.terr.fmt(z.habitants) : ''}" style="width:90px;text-align:right"></td>
+              <td style="text-align:right"><input type="text" inputmode="numeric" data-zk="km2" value="${z.km2 ? App.terr.fmt(z.km2) : ''}" style="width:70px;text-align:right"></td>
+              <td><input type="text" data-zk="communes" value="${api.esc((z.communes || []).join(', '))}" placeholder="ex. Vire Normandie, Souleuvre-en-Bocage" style="min-width:260px;width:100%"></td>
+              <td style="text-align:right;white-space:nowrap">${rt ? `<strong>${App.terr.fmt(rt)}</strong> habitants<div class="small muted">${pr.n} procl. (${api.esc(pr.cycle)})</div>` : '<span class="muted small">—</span>'}</td></tr>`; }).join('')}</tbody></table></div></div>
         <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Documents de la circonscription</strong>
           <button class="btn" id="tDocAdd">+ Ajouter un document (PDF, image)…</button></div>
           ${cdocs().length ? `<div class="table-wrap" style="margin-top:8px"><table class="list"><tbody>${cdocs().map(d => `<tr data-cd="${d.id}"><td style="width:28px;font-size:1.2rem">${/image/.test(d.type) ? '🖼️' : '🗺️'}</td>
             <td><input type="text" data-ct value="${api.esc(d.titre || d.name)}" style="font-weight:600;min-width:240px"><div class="small muted">${api.esc(d.name)} · ajouté le ${fr(String(d.date).slice(0, 10))}</div></td>
             <td style="white-space:nowrap;text-align:right"><button class="btn primary" data-cv>Afficher</button> <button class="btn ghost" data-cdl title="Télécharger">⬇</button> <button class="btn ghost" data-cx title="Retirer">🗑</button></td></tr>`).join('')}</tbody></table></div>`
             : '<p class="small muted" style="margin:6px 0 0">Carte des territoires, analyse de la circonscription… Ajoutez-les ici pour les afficher à tout moment, même hors connexion. Ils sont chiffrés dans l’application et restent avec cette circonscription.</p>'}</div>`;
+      api.$('#tPop', el).addEventListener('click', async e => { e.target.disabled = true; e.target.textContent = 'Lecture…';
+        try { const n = await App.terr.lireDocuments(); api.toast(n ? `Population et communes lues pour ${n} assemblées` : 'Aucune carte ni analyse des territoires lisible dans les documents ci-dessous.', n ? undefined : 'error'); }
+        catch (err) { api.toast('Lecture impossible : ' + err.message, 'error'); } home(); });
+      for (const tr of api.$$('[data-z]', el)) for (const i of api.$$('[data-zk]', tr)) i.addEventListener('change', () => {
+        const Z = App.terr.zones(), k = App.terr.K(tr.dataset.z), z = App.terr.zone(tr.dataset.z) || (Z[k] = {nom: tr.dataset.z, communes: []});
+        if (i.dataset.zk === 'communes') { z.communes = i.value.split(/[,;]+/).map(x => x.trim()).filter(Boolean); z.communesManuel = true; }
+        else z[i.dataset.zk] = +i.value.replace(/[^\d]/g, '') || 0;
+        api.save(); home(); });
       api.$('#tDocAdd', el).addEventListener('click', async () => {
         const file = await api.pickFile('.pdf,application/pdf,image/*'); if (!file) return;
         await api.docs.add(file, {module: 'territoires', kind: 'circo-doc', titre: file.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ')});
-        api.save(); home(); api.toast('Document ajouté : vous pouvez supprimer le fichier de votre ordinateur si vous le souhaitez.'); });
+        api.save(); home(); api.toast('Document ajouté : vous pouvez supprimer le fichier de votre ordinateur si vous le souhaitez.');
+        try { if (await App.terr.lireDocuments()) { home(); api.toast('Population et communes du territoire lues dans le document.'); } } catch (e) { console.warn(e); } });
       for (const tr of api.$$('[data-cd]', el)) { const d = cdocs().find(x => x.id === tr.dataset.cd);
         api.$('[data-ct]', tr).onchange = e => { api.data.docs[d.id].titre = e.target.value.trim() || d.name; api.save(); };
         api.$('[data-cv]', tr).onclick = () => voir(d);

@@ -1174,6 +1174,21 @@ App.circo = (() => {
       }
       if (c.notes?.[name]) { need(30); txt('Remarque du cycle :', M, y - 8, {font: B, size: 8.5}); const ls = wrap(c.notes[name], R, 8.5, W - 2 * M - 90); ls.forEach((l, i) => txt(l, M + 90, y - 8 - i * 11, {size: 8.5})); y -= 10 + ls.length * 11; }
     }
+    // territoire : population, principales communes, proclamateurs par habitant (Territoires S-13)
+    const z = App.terr?.zone(name), pc = c ? n(c.valeurs[name]?.procl) : null, prz = pc ? {n: pc, cycle: c.code} : App.terr?.procl(name);
+    if (z && (z.habitants || (z.communes || []).length)) {
+      titre('Territoire de l’assemblée');
+      const rt = z.habitants && prz ? App.terr.ratio(z.habitants, prz.n) : null;
+      const cases = [['Population du territoire', z.habitants ? `${App.terr.fmt(z.habitants)} habitants` : '—'], ['Superficie', z.km2 ? `${App.terr.fmt(z.km2)} km²${z.habitants ? ` · ${App.terr.fmt(z.habitants / z.km2)} hab./km²` : ''}` : '—'],
+        ['Proclamateurs par habitant', rt ? `1 proclamateur pour ${App.terr.fmt(rt)} habitants` : '—']];
+      const cw = (W - 2 * M - 10) / 3; need(36);
+      cases.forEach(([l, v], i) => { const x = M + i * (cw + 5); page.drawRectangle({x, y: y - 30, width: cw, height: 30, color: soft, borderColor: line, borderWidth: .5});
+        txt(l, x + 6, y - 10, {size: 7.5, color: mute, w: cw - 12}); txt(v, x + 6, y - 24, {font: B, size: i === 2 ? 9.5 : 10.5, color: blue, w: cw - 12}); });
+      y -= 36;
+      if (rt) { txt(`(${App.terr.fmt(z.habitants)} habitants ÷ ${prz.n} proclamateurs du cycle ${prz.cycle})`, M, y - 7, {size: 7.5, color: mute}); y -= 12; }
+      if ((z.communes || []).length) { const ls = wrap(z.communes.join(', '), R, 8.8, W - 2 * M - 135); need(6 + ls.length * 11);
+        txt('Principales communes', M, y - 8, {font: B, size: 8.8}); ls.forEach((l, i) => txt(l, M + 135, y - 8 - i * 11, {size: 8.8})); y -= 6 + ls.length * 11; }
+    }
     // responsables (annuaire)
     const mem = members(name), resp = r => mem.filter(p => (p.resp || []).includes(r)).map(p => `${p.prenom || ''} ${(p.nom || '').toUpperCase()}`.trim()).join(', ');
     const anc = mem.filter(p => p.fonction === 'Ancien').length, ass = mem.filter(p => p.fonction === 'Assistant').length;
