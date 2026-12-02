@@ -490,7 +490,7 @@ const COLONNES = ['Reçu le', 'Réf', 'Nom', 'Classe', 'Présence', 'Portable', 
 const CHAMPS = ['ref', 'nom', 'classe', 'presence', 'portable', 'mail', 'manuel', 'repas', 'regime', 'hebergement', 'transport', 'remarques', 'raison'];
 
 function feuille(nom) {
-  nom = String(nom || 'Réponses ESP').replace(/[\[\]*?:\/\\]/g, ' ').slice(0, 90);
+  nom = String(nom || 'Réponses ESP').split('').filter(c => !'[]*?:/'.includes(c) && c.charCodeAt(0) !== 92).join('').slice(0, 90);   // caractères interdits dans un nom d'onglet
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const f = ss.getSheetByName(nom) || ss.insertSheet(nom);
   if (f.getLastRow() === 0) f.appendRow(COLONNES);
