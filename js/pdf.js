@@ -174,7 +174,11 @@ App.pdf = (() => {
         if (r.cellEnd !== undefined) { const c = cells.pop(); if (c && lineW - c.start < r.cellEnd) push({text: '', w: r.cellEnd - (lineW - c.start), sz: size, spacer: true}); continue; }
         if (r.img) { const im = await imgOf(r.img), w = Math.min(r.w, width), h = r.h || w * im.height / im.width; push({img: im, w, h, sz: h / 1.15}); continue; }
         const sz = r.size || size, f = fontOf(r);
-        for (const part of clean(r.text).split(/( )/)) if (part) push({text: part, font: f, w: f.widthOfTextAtSize(part, sz), sz, color: r.color, bg: r.bg, ul: r.underline});
+        for (const part of clean(r.text).split(/( )/)) { if (!part) continue;
+          // mot plus long que la ligne (adresse web…) : coupé sur plusieurs lignes
+          let rest = part; while (rest.length > 1 && f.widthOfTextAtSize(rest, sz) > width) { let k = rest.length - 1; while (k > 1 && f.widthOfTextAtSize(rest.slice(0, k), sz) > width) k--;
+            push({text: rest.slice(0, k), font: f, w: f.widthOfTextAtSize(rest.slice(0, k), sz), sz, color: r.color, bg: r.bg, ul: r.underline}); rest = rest.slice(k); }
+          push({text: rest, font: f, w: f.widthOfTextAtSize(rest, sz), sz, color: r.color, bg: r.bg, ul: r.underline}); }
       }
       for (const l of lines) while (l.length && l.at(-1).text === ' ') l.pop();
       const lhOf = l => Math.max(size, ...l.map(p => p.sz || size)) * LH;

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>École pour le service de pionnier — informations</title>
+<style>
+  :root { --c: #1f4e79; --line: #d5dbe3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #f3f5f8; color: #1d2330; }
+  main { max-width: 620px; margin: 0 auto; padding: 18px 16px 40px; }
+  h1 { font-size: 1.3rem; color: var(--c); margin: 6px 0 4px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 14px 0; }
+  .muted { color: #5d6675; font-size: .92rem; }
+  label.f { display: block; margin: 14px 0 0; font-weight: 600; }
+  label.f > span { display: block; margin-bottom: 5px; }
+  input[type=text], input[type=tel], input[type=email], textarea { width: 100%; padding: 10px 11px; border: 1px solid #b9c2cf; border-radius: 8px; font: inherit; }
+  textarea { min-height: 80px; }
+  .opts label { display: flex; gap: 8px; align-items: center; font-weight: 400; padding: 6px 0; }
+  .opts input { width: 20px; height: 20px; }
+  .opts label.f { display: block; font-weight: 600; padding: 0; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 13px 16px; width: 100%; margin-top: 10px; cursor: pointer; }
+  .p { background: var(--c); color: #fff; } .s { background: #e5ebf2; color: var(--c); }
+  .ok { background: #e8f5e9; border-color: #9ccc9f; }
+  .err { color: #b3261e; font-weight: 600; }
+  pre { white-space: pre-wrap; background: #f6f8fb; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>École pour le service de pionnier</h1>
+  <div id="info" class="muted"></div>
+  <form id="f" class="card" novalidate>
+    <p class="muted" style="margin-top:0">Merci de compléter ces informations : elles servent uniquement à organiser les cours. Rien n’est enregistré sur ce site ; vos réponses partent par mail vers le responsable de l’école lorsque vous appuyez sur « Envoyer ».</p>
+    <label class="f"><span>Nom et prénom</span><input type="text" id="nom" autocomplete="name" required></label>
+    <div class="f opts" id="presence"><label class="f" style="margin-bottom:0"><span>Serez-vous présent(e) ?</span></label>
+      <label><input type="radio" name="presence" value="Oui, je serai présent(e)"> Oui, je serai présent(e)</label>
+      <label><input type="radio" name="presence" value="Non, je ne pourrai pas être présent(e)"> Non, je ne pourrai pas être présent(e)</label></div>
+    <label class="f"><span>Téléphone portable</span><input type="tel" id="portable" autocomplete="tel"></label>
+    <label class="f"><span>Adresse mail</span><input type="email" id="mail" autocomplete="email"></label>
+    <div id="extra"></div>
+    <label class="f"><span>Autres informations utiles pour l’organisation (facultatif)</span><textarea id="remarques"></textarea></label>
+    <p id="msg" class="err"></p>
+    <button type="submit" class="p">Envoyer par mail</button>
+    <button type="button" class="s" id="copy">Copier mes réponses</button>
+  </form>
+  <div id="done" class="card ok" hidden>
+    <strong>Votre messagerie s’est ouverte avec vos réponses.</strong>
+    <p class="muted">Il reste à appuyer sur « Envoyer » dans le mail. Si rien ne s’est ouvert, copiez le texte ci-dessous et envoyez-le à <span id="to"></span>.</p>
+    <pre id="txt"></pre>
+    <button type="button" class="s" id="copy2">Copier le texte</button>
+  </div>
+</main>
+<script>
+'use strict';
+// Paramètres transmis dans l'adresse (après #) : ils ne sont jamais envoyés au serveur.
+const P = new URLSearchParams(location.hash.slice(1));
+const g = k => (P.get(k) || '').trim(), $ = s => document.querySelector(s);
+const QUESTIONS = {
+  m: {label: 'Manuel de l’école', name: 'Manuel', opts: ['Version papier', 'Version électronique', 'Les deux']},
+  r: {label: 'Repas de midi', name: 'Repas', opts: ['Je prendrai le repas sur place', 'J’apporterai mon repas']},
+  g: {label: 'Contraintes pour les repas (facultatif)', name: 'Contraintes repas', text: true},
+  h: {label: 'Hébergement', name: 'Hébergement', opts: ['Je n’ai pas besoin d’hébergement', 'J’aurais besoin d’un hébergement']},
+  c: {label: 'Transport', name: 'Transport', opts: ['Je viens par mes propres moyens', 'Je peux proposer des places en covoiturage', 'Je cherche une place en covoiturage']}
+};
+const fr = s => { const m = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(s); return m ? new Date(+m[1], m[2] - 1, +m[3]).toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}) : s; };
+const esc = s => s.replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const titre = [g('e') || 'École pour le service de pionnier', g('c') ? `classe ${g('c')}` : ''].filter(Boolean).join(' — ');
+$('h1').textContent = titre;
+$('#info').innerHTML = [g('d') && g('f') ? esc(`Du ${fr(g('d'))} au ${fr(g('f'))}`) : '', g('s') ? esc(g('s')) + (g('a') ? ', ' + esc(g('a')) : '') : '', g('l') ? `<strong>${esc(`Merci de répondre avant le ${fr(g('l'))}.`)}</strong>` : ''].filter(Boolean).map(h => `<div>${h}</div>`).join('');
+$('#nom').value = g('n');
+for (const k of (g('q') || 'mrghc')) { const Q = QUESTIONS[k]; if (!Q) continue;
+  $('#extra').insertAdjacentHTML('beforeend', Q.text ? `<label class="f"><span>${Q.label}</span><input type="text" data-q="${k}"></label>`
+    : `<div class="f opts"><label class="f" style="margin-bottom:0"><span>${Q.label}</span></label>${Q.opts.map(o => `<label><input type="radio" name="q${k}" value="${esc(o)}" data-q="${k}"> ${esc(o)}</label>`).join('')}</div>`); }
+function texte() {
+  const val = k => { const r = document.querySelector(`input[data-q="${k}"]:checked`) || document.querySelector(`input[type=text][data-q="${k}"]`); return r ? r.value.trim() : ''; };
+  const L = [titre, `Réf : ${g('r') || '-'}`, `Nom : ${$('#nom').value.trim()}`, `Présence : ${(document.querySelector('input[name=presence]:checked') || {}).value || ''}`,
+    `Portable : ${$('#portable').value.trim()}`, `Mail : ${$('#mail').value.trim()}`];
+  for (const k of (g('q') || 'mrghc')) if (QUESTIONS[k]) L.push(`${QUESTIONS[k].name} : ${val(k)}`);
+  L.push(`Remarques : ${$('#remarques').value.trim().replace(/\n+/g, ' / ')}`);
+  return L.join('\n');
+}
+const copier = async () => { try { await navigator.clipboard.writeText(texte()); alert('Réponses copiées : collez-les dans un mail.'); } catch (e) { $('#txt').textContent = texte(); $('#done').hidden = false; } };
+$('#copy').onclick = copier; $('#copy2').onclick = copier;
+$('#f').onsubmit = e => {
+  e.preventDefault();
+  if (!$('#nom').value.trim() || !document.querySelector('input[name=presence]:checked')) { $('#msg').textContent = 'Indiquez votre nom et si vous serez présent(e).'; return; }
+  $('#msg').textContent = '';
+  const t = texte(), to = g('m');
+  $('#txt').textContent = t; $('#to').textContent = to || 'votre responsable de l’école'; $('#done').hidden = false;
+  if (to) location.href = `mailto:${encodeURIComponent(to).replace(/%40/g, '@')}?subject=${encodeURIComponent(`Réponse — ${titre} — ${$('#nom').value.trim()}`)}&body=${encodeURIComponent(t)}`;
+  $('#done').scrollIntoView({behavior: 'smooth'});
+};
+</script>
+</body>
+</html>

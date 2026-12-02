@@ -46,6 +46,10 @@ App.registerSkill({
 
 puis l'ajouter dans `index.html` et dans la liste `FILES` de `sw.js`. Le skill a accès à l'annuaire (`api.data.persons`), aux modèles (`App.modeles.pdfFor`), aux champs de fusion (`App.fields.register`), à la génération de PDF et de ZIP, et à son propre espace de données chiffré (`api.moduleData('mon-skill')`).
 
+## Formulaire de l’École des pionniers
+
+`esp.html` est une page publique sans aucune donnée : les informations de la classe arrivent dans l’adresse (après `#`, jamais envoyées au serveur) et les réponses de l’élève partent par mail vers l’adresse indiquée dans le lien. Rien n’est enregistré en ligne.
+
 ## Licences
 
 pdf-lib (génération de PDF) : licence MIT, voir `lib/pdf-lib-LICENSE.md`.
