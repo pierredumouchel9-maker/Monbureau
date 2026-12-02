@@ -477,7 +477,9 @@ App.esp = (() => {
   /* ---------- Réponses enregistrées dans une feuille Google Sheets (script Apps Script installé par l'utilisateur) ----------
      Le formulaire envoie les réponses au script ; le script les ajoute à la feuille « Réponses ESP ».
      L'application relit la feuille avec une clé secrète connue d'elle seule (la clé n'est jamais dans le lien des élèves). */
-  const cleWeb = E => (E.cleWeb ??= Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''));
+  // adresse et clé du script : communes à toutes les écoles (le script installé une fois sert les années suivantes)
+  const web = () => (store().web ??= {});
+  const cleWeb = E => { const W = web(); W.cle ??= E?.cleWeb || Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); if (E) E.cleWeb = W.cle; return W.cle; };
   const script = E => `// Mon Bureau — réponses du formulaire de l'École des pionniers
 // Installé dans votre feuille Google Sheets (Extensions > Apps Script). Les réponses sont ajoutées à l'onglet « Réponses ESP ».
 const CLE = '${cleWeb(E)}';   // clé de lecture : seule votre application Mon Bureau la connaît
@@ -576,7 +578,7 @@ function doGet(e) {
     return doc.save();
   }
   return {store, MAX, N, isoFr, longDate, court, datesTxt, title, nomOf, soeur, lieuTxt, classeOf, actifs, libC, formateursTxt, tel, mail, asmCanon, splitNom, sameNom, estFormateur,
-    parsePdf, parseXlsx, repartir, situer, aSituer, geoPret, lieuEleve, lieuClasse, lieuSalleAsm, coord, km, kmEleve, centre, QUESTIONS, reponseMail, formBase, lien, values, modele, lettreBytes, lettreNom, importLettre, editLettre, lireReponses, presence, fonction, CHOIX, equilibrerFonctions, script, cleWeb, recupererSheet, classesPdf, masqueToHtml};
+    parsePdf, parseXlsx, repartir, situer, aSituer, geoPret, lieuEleve, lieuClasse, lieuSalleAsm, coord, km, kmEleve, centre, QUESTIONS, reponseMail, formBase, lien, values, modele, lettreBytes, lettreNom, importLettre, editLettre, lireReponses, presence, fonction, CHOIX, equilibrerFonctions, script, cleWeb, web, recupererSheet, classesPdf, masqueToHtml};
 })();
 
 App.registerSkill({
@@ -589,7 +591,7 @@ App.registerSkill({
     const head = `<div class="page-head"><div><h1>🎓 École des pionniers</h1><p>Répartition des élèves dans les classes (50 au plus par classe, deux formateurs), invitations avec la salle, les dates et un lien vers le formulaire d’organisation.</p></div></div>`;
     const lettre = n => String.fromCharCode(65 + n);
     const newE = () => { const y = new Date().getFullYear() + (new Date().getMonth() >= 8 ? 1 : 0);
-      const e = {id: api.uid(), annee: String(y), classes: [], eleves: [], prefs: {}, max: X.MAX, lienMode: 'monbureau', questions: 'mrghc', presentation: 'sobre', limite: ''};
+      const e = {id: api.uid(), annee: String(y), classes: [], eleves: [], prefs: {}, max: X.MAX, lienMode: X.web().url ? 'sheet' : 'monbureau', questions: 'mrghc', presentation: 'sobre', limite: ''};
       D.ecoles.push(e); st.id = e.id; save(); return e; };
     const addClasse = (e, o = {}) => { const C = {id: api.uid(), code: o.code || `${api.data.settings.circo?.code || 'Classe'} ${lettre(e.classes.length)}`, debut: o.debut || '', fin: o.fin || '', salle: o.salle || '', adresse: o.adresse || '', tel: o.tel || '', formateurs: o.formateurs?.length ? o.formateurs : [X.nomOf(api.data.settings.profil || {}) || '', '']}; e.classes.push(C); return C; };
     // ajoute ou complète un élève (même numéro d'identification ou même nom)
@@ -631,6 +633,7 @@ App.registerSkill({
       return;
     }
     E.classes ??= []; E.eleves ??= []; E.prefs ??= {};
+    { const W = X.web(); if (E.webApp && !W.url) W.url = E.webApp; if (E.cleWeb && !W.cle) W.cle = E.cleWeb; if (W.url && !E.webApp) E.webApp = W.url; if (W.cle) E.cleWeb = W.cle; }
     const max = Number(E.max) || X.MAX, A = X.actifs(E), besoin = Math.max(1, Math.ceil(A.length / max));
     const nbC = C => A.filter(p => p.classe === C.id).length, sansC = A.filter(p => !E.classes.some(c => c.id === p.classe));
     const asms = [...new Set(A.map(p => p.asm || '—'))].sort((a, b) => a.localeCompare(b, 'fr'));
@@ -855,7 +858,7 @@ App.registerSkill({
     api.$('#sMail', el)?.addEventListener('change', e => { E.mail = e.target.value.trim(); save(); });
     api.$('#sWeb', el)?.addEventListener('change', e => { const v = e.target.value.trim();
       if (v && !/^https:\/\/script\.google(usercontent)?\.com\/.+\/exec$/.test(v)) api.toast('L’adresse doit commencer par https://script.google.com/macros/s/ et finir par /exec', 'error');
-      E.webApp = v; save(); draw(); });
+      E.webApp = v; X.web().url = v; save(); draw(); });
     api.$('#sScript', el)?.addEventListener('click', async () => {
       await api.modal({title: 'Enregistrer les réponses dans Google Sheets', wide: true, body: `<div class="stack small">
         <p style="margin:0">À faire une seule fois (le même script sert les années suivantes) :</p>
@@ -865,9 +868,14 @@ App.registerSkill({
           <li>Cliquez sur <b>Déployer › Nouveau déploiement</b>, roue dentée › <b>Application Web</b>. Exécuter en tant que : <b>Moi</b> ; Qui a accès : <b>Tout le monde</b>. Cliquez sur <b>Déployer</b> et acceptez les autorisations demandées par Google (c’est votre propre script).</li>
           <li>Copiez l’<b>URL de l’application Web</b> (elle finit par /exec) et collez-la dans Mon Bureau, champ « Adresse de l’application web ».</li>
           <li>Cliquez sur « Tester l’enregistrement » : une ligne de test doit apparaître dans l’onglet « Réponses ESP » de votre feuille (vous pouvez l’effacer).</li></ol>
+        <details ${E.webApp ? 'open' : ''}><summary><b>Script déjà installé ?</b> (par exemple après avoir supprimé et recréé l’école)</summary>
+          <p style="margin:6px 0">Collez l’adresse /exec dans Mon Bureau. Puis, dans Apps Script, copiez la clé de la 3e ligne (<code>const CLE = '…';</code>, seulement les lettres et chiffres entre apostrophes) et collez-la ici : inutile de redéployer.</p>
+          <label class="field" style="margin:0"><span>Clé de votre script</span><input type="text" id="scK" value="${api.esc(X.cleWeb(E))}" style="font-family:monospace"></label></details>
         <textarea id="scT" readonly style="width:100%;min-height:220px;font-family:monospace;font-size:12px">${api.esc(X.script(E))}</textarea>
         <p class="muted" style="margin:0">Les réponses restent dans votre compte Google : les élèves peuvent seulement ajouter une ligne, ils ne voient pas les réponses des autres. La clé de lecture du script n’est connue que de votre application ; elle n’est pas dans le lien des invitations.</p></div>`,
-        actions: [{label: 'Copier le script', onClick: b => { const t = api.$('#scT', b); t.select(); try { document.execCommand('copy'); } catch (e) { /* rien */ } navigator.clipboard?.writeText(t.value).catch(() => {}); api.toast('Script copié : collez-le dans Apps Script'); return false; }}, {label: 'Fermer', kind: 'primary', value: true}]});
+        actions: [{label: 'Copier le script', onClick: b => { const k = api.$('#scK', b).value.trim(); if (/^[0-9a-f]{8,64}$/i.test(k) && k !== X.cleWeb(E)) { X.web().cle = k; E.cleWeb = k; api.$('#scT', b).value = X.script(E); } const t = api.$('#scT', b); t.select(); try { document.execCommand('copy'); } catch (e) { /* rien */ } navigator.clipboard?.writeText(t.value).catch(() => {}); api.toast('Script copié : collez-le dans Apps Script'); return false; }}, {label: 'Fermer', kind: 'primary', onClick: b => { const k = api.$('#scK', b).value.trim().replace(/^['"]|['"];?$/g, '');
+          if (k && k !== X.cleWeb(E)) { if (!/^[0-9a-f]{8,64}$/i.test(k)) { api.toast('Clé incorrecte : seulement les lettres et chiffres entre apostrophes', 'error'); return false; } X.web().cle = k; E.cleWeb = k; api.toast('Clé enregistrée : cliquez sur « Tester l’enregistrement »'); }
+          return true; }}]});
       save();
     });
     api.$('#sTest', el)?.addEventListener('click', async () => {
