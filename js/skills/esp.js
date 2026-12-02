@@ -907,11 +907,16 @@ App.registerSkill({
       save();
     });
     api.$('#sTest', el)?.addEventListener('click', async () => {
-      try { await fetch(E.webApp, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test', remarques: 'ligne de test, vous pouvez l’effacer'})});
-        const r = await fetch(`${E.webApp}?cle=${encodeURIComponent(X.cleWeb(E))}`), j = await r.json();
-        if (j.erreur) return api.toast('Le script répond mais la clé ne correspond pas : recopiez le script affiché par « Revoir l’installation », puis Déployer › Gérer les déploiements › modifier › Nouvelle version.', 'error');
-        api.toast((j.lignes || []).some(l => l[1] === 'TEST') ? 'Tout fonctionne : la ligne de test est dans votre feuille « Réponses ESP ».' : 'Le script répond, mais la ligne de test n’apparaît pas encore : réessayez dans un instant.');
-      } catch (err) { api.toast('Le script ne répond pas : vérifiez l’adresse et « Qui a accès : Tout le monde ». (' + err.message + ')', 'error'); }
+      // compte les lignes avant et après l'envoi d'une ligne d'essai : seule une ligne réellement ajoutée prouve que l'enregistrement marche
+      const lire = async () => { const j = await (await fetch(`${E.webApp}?cle=${encodeURIComponent(X.cleWeb(E))}&t=${Date.now()}`, {cache: 'no-store'})).json(); if (j.erreur) throw new Error('clé'); return (j.lignes || []).length; };
+      try { const n1 = await lire(); let rep = '';
+        try { rep = (await (await fetch(E.webApp, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test', remarques: 'ligne de test, vous pouvez l’effacer'})})).text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140); }
+        catch (e) { await fetch(E.webApp, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({ref: 'TEST', nom: 'Essai Mon Bureau', classe: '—', presence: 'test'})}).catch(() => {}); rep = 'réponse illisible'; }
+        await new Promise(r => setTimeout(r, 1500));
+        const n2 = await lire();
+        if (n2 > n1) api.toast(`Tout fonctionne : une ligne de test vient d’être ajoutée à votre feuille (${n2 - 1} lignes).`);
+        else api.toast(`La feuille se lit, mais la ligne de test n’a PAS été ajoutée (réponse du script : « ${rep || 'vide'} »). Mettez à jour la version déployée : Apps Script › Déployer › Gérer les déploiements › ✏️ › Nouvelle version › Déployer.`, 'error');
+      } catch (err) { api.toast(err.message === 'clé' ? 'Le script répond mais la clé ne correspond pas : « Revoir l’installation » › « Script déjà installé ? ».' : 'Le script ne répond pas : vérifiez l’adresse et « Qui a accès : Tout le monde ». (' + err.message + ')', 'error'); }
     });
     api.$('#sDiag', el)?.addEventListener('click', async () => {
       const lignes = [], ok = t => lignes.push(`<li>✅ ${t}</li>`), ko = t => lignes.push(`<li>❌ ${t}</li>`), info = t => lignes.push(`<li>ℹ️ ${t}</li>`);
