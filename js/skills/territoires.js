@@ -103,21 +103,78 @@ App.terr = (() => {
     return {leg, villes};
   }
   // lit tous les documents de la circonscription (Territoires S-13) et remplit les zones ; les communes saisies à la main sont gardées
+  /* Document « communes par assemblée » : tableau (Assemblée | Commune | Population) ou liste par assemblée
+     (le nom de l'assemblée en titre, puis ses communes, une par ligne ou séparées par des virgules, avec leur population s'il y en a une).
+     Les principales communes = les plus peuplées (ou, sans population, les premières de la liste). */
+  const MAXC = 8;
+  function asmDe(t) {
+    const noms = nomsAsm().map(n => ({n, k: K(n)})).sort((a, b) => b.k.length - a.k.length), kt = K(t);
+    return noms.find(x => kt === x.k) || null;
+  }
+  const commune = t => { t = String(t || '').replace(/\s+/g, ' ').trim(); const m = new RegExp(`^(.+?)\\s*[:(–-]?\\s*${NB}\\s*(?:hab\\.?|habitants)?\\)?$`, 'i').exec(t);
+    return m && nombre(m[2]) >= 20 && !/^\d/.test(m[1]) ? {nom: m[1].replace(/[\s:(–-]+$/, '').trim(), pop: nombre(m[2])} : t && !/^\d+$/.test(t) ? {nom: t.replace(/^[•●\-–*]\s*/, ''), pop: 0} : null; };
+  async function lireCommunes(blob, name) {
+    const out = {}, add = (asm, c) => { if (!c?.nom || c.nom.length < 2 || /^(commune|communes|total|population|habitants|assembl)/i.test(c.nom)) return; (out[asm] ??= []).some(x => K(x.nom) === K(c.nom)) || out[asm].push(c); };
+    let lignes = [];
+    if (/\.(xlsx|xlsm|csv)$/i.test(name || '') || /sheet|excel|csv/.test(blob.type || '')) {
+      let sheets = /\.csv$/i.test(name || '') ? [{name: '', rows: (await blob.text()).split(/\r?\n/).map(l => l.split(/[;\t]/))}] : await App.files.readXlsx(blob);
+      for (const sh of sheets) {
+        const H = sh.rows.findIndex(r => r.some(c => /assembl/i.test(String(c ?? ''))) && r.some(c => /commune|ville|localit/i.test(String(c ?? ''))));
+        if (H >= 0) { const h = sh.rows[H].map(c => api.norm(String(c ?? ''))), cA = h.findIndex(c => /assembl/.test(c)), cC = h.findIndex(c => /commune|ville|localit/.test(c)), cP = h.findIndex(c => /habitant|population|pop/.test(c));
+          let cur = ''; for (const r of sh.rows.slice(H + 1)) { const a = String(r[cA] ?? '').trim() || cur; cur = a; const ad = asmDe(a); if (ad && r[cC]) add(ad.n, {nom: String(r[cC]).trim(), pop: cP >= 0 ? nombre(r[cP]) : 0}); }
+          continue; }
+        const asmSh = asmDe(sh.name);   // un onglet par assemblée
+        if (asmSh) { for (const r of sh.rows) { const c = commune(r.map(x => String(x ?? '').trim()).filter(Boolean).join(' ')); if (c) add(asmSh.n, c); } continue; }
+        lignes = lignes.concat(sh.rows.map(r => r.map(x => String(x ?? '').trim()).filter(Boolean)));
+      }
+    } else {
+      const pdf = await App.files.openPdf(blob);
+      // morceaux d'une même ligne (nom de la commune et population en colonnes) réunis
+      for (let i = 1; i <= pdf.numPages; i++) { let prev = null;
+        for (const l of await lignesPdf(await pdf.getPage(i))) { const cells = l.it.map(x => x.t.trim()).filter(Boolean);
+          if (prev && Math.abs(prev.y - l.y) < 2) prev.cells.push(...cells); else { prev = {y: l.y, cells}; lignes.push(prev.cells); } } }
+    }
+    // liste continue : un titre d'assemblée, puis ses communes ; ou une ligne « ASSEMBLÉE  Commune  population »
+    let cur = null;
+    for (const cells of lignes) {
+      const t = cells.join(' ').replace(/\s+/g, ' ').trim(); if (!t) continue;
+      const a = asmDe(t.replace(/\s*[:(].*$/, '')) || asmDe(t);
+      if (a) { cur = a.n; const reste = t.replace(/^[^:]*:\s*/, ''); if (reste !== t) for (const x of reste.split(/[,;]/)) add(cur, commune(x)); continue; }
+      // « ASSEMBLÉE  Commune  population » ; mais « Saint-Lô  19 000 » sous un titre est une commune qui porte le nom de l'assemblée
+      const a0 = cells.length > 1 && !/^[\d\s\u00a0\u202f.,]+$/.test(cells.slice(1).join(' ')) && asmDe(cells[0]); if (a0) { cur = a0.n; add(cur, commune(cells.slice(1).join(' '))); continue; }
+      if (!cur) continue;
+      if (/,|;/.test(t) && !new RegExp(`${NB}$`).test(t.split(/[,;]/)[0])) { for (const x of t.split(/[,;]/)) add(cur, commune(x)); }
+      else add(cur, commune(t));
+    }
+    return out;
+  }
   async function lireDocuments() {
     // un document « population » passe en dernier : ses chiffres l'emportent sur ceux de la carte ou de l'analyse
-    const pop = d => /popul|habitant/i.test(`${d.titre || ''} ${d.name || ''}`);
+    const pop = d => /popul|habitant/i.test(`${d.titre || ''} ${d.name || ''}`), com = d => /commune/i.test(`${d.titre || ''} ${d.name || ''}`);
     const docs = api.docs.list({module: 'territoires', kind: 'circo-doc'}).filter(d => /pdf|sheet|excel|csv/.test(d.type || '') || /\.(pdf|xlsx|xlsm|csv)$/i.test(d.name || '')).sort((a, b) => pop(a) - pop(b));
     const Z = zones(); let n = 0;
-    for (const d of docs) {
+    const zoneDe = nom => { const k = K(nom); return Z[k] ??= Object.values(Z).find(z => K(z.nom) === k) || {nom, communes: []}; };
+    for (const d of docs.filter(d => !com(d))) {
       const b = await api.docs.blob(d.id); if (!b) continue;
       let r; try { r = await lireDoc(b, d.name); } catch (e) { console.warn(e); continue; }
-      for (const l of r.leg) { const k = K(l.nom), z = Z[k] ??= {nom: l.nom, communes: []};
+      for (const l of r.leg) { const z = zoneDe(l.nom);
         if (l.habitants && !z.habManuel) { z.habitants = l.habitants; z.source = d.titre || d.name; } if (l.km2 && !z.kmManuel) z.km2 = l.km2; z.lu = new Date().toISOString(); n++;
-        if (!z.communesManuel && r.villes[l.nom]) z.communes = [...new Set([...(z.communes || []), ...r.villes[l.nom]])]; }
+        if (!z.communesManuel && !z.communesDoc && r.villes[l.nom]) z.communes = [...new Set([...(z.communes || []), ...r.villes[l.nom]])]; }
+    }
+    // communes par assemblée : elles remplacent les villes repérées sur la carte (pas vos corrections)
+    for (const d of docs.filter(com)) {
+      const b = await api.docs.blob(d.id); if (!b) continue;
+      let C; try { C = await lireCommunes(b, d.name); } catch (e) { console.warn(e); continue; }
+      for (const [asm, L] of Object.entries(C)) { const z = zoneDe(asm), avecPop = L.some(c => c.pop);
+        const tri = avecPop ? [...L].sort((a, b) => b.pop - a.pop) : L;
+        z.nbCommunes = L.length; z.communesDoc = d.titre || d.name;
+        if (!z.communesManuel) z.communes = tri.slice(0, MAXC).map(c => c.nom);
+        if (avecPop && !z.habManuel && !z.source?.match(/popul/i) && !z.habitants) z.habitants = L.reduce((t, c) => t + c.pop, 0);
+        n++; }
     }
     api.save(); return n;
   }
-  return {zone, zones, K, ratio, ratioTxt, procl, fmt, lireDocuments, lireDoc};
+  return {zone, zones, K, ratio, ratioTxt, procl, fmt, lireDocuments, lireDoc, lireCommunes};
 })();
 
 /* Territoires S-13 : analyse automatique des relevés d'attribution de territoire (procédure de Pierre, voir js/s13.js).
@@ -165,12 +222,12 @@ App.registerSkill({
         <p class="small muted" style="margin:8px 0 0">Catégories : ${CATS.map(c => `${c.e} ${c.l}`).join(' · ')} (sans date : ⚫). « 1 procl. pour » : habitants du territoire divisés par le nombre de proclamateurs du dernier cycle.</p></div>
         <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Population et principales communes du territoire</strong>
           <button class="btn" id="tPop" title="Lit la carte et l’analyse des territoires ajoutées ci-dessous">↻ Lire la carte et l’analyse</button></div>
-          <p class="small muted" style="margin:6px 0">Population lue dans les documents ci-dessous (un document dont le nom contient « population » l’emporte : PDF, Excel ou CSV avec une colonne Assemblée et une colonne Habitants) ; proclamateurs : analyse des assemblées (étude des proclamateurs du dernier cycle, S-21 validées) ; principales communes : villes de la carte situées dans le territoire de l’assemblée. Tout reste modifiable (communes séparées par des virgules).</p>
+          <p class="small muted" style="margin:6px 0">Communes : document dont le nom contient « communes » (les plus peuplées, 8 au plus), sinon villes de la carte. Population lue dans les documents ci-dessous (un document dont le nom contient « population » l’emporte : PDF, Excel ou CSV avec une colonne Assemblée et une colonne Habitants) ; proclamateurs : analyse des assemblées (étude des proclamateurs du dernier cycle, S-21 validées) ; principales communes : villes de la carte situées dans le territoire de l’assemblée. Tout reste modifiable (communes séparées par des virgules).</p>
           <div class="table-wrap"><table class="list"><thead><tr><th>Assemblée</th><th style="text-align:right">Habitants</th><th style="text-align:right">km²</th><th>Principales communes</th><th style="text-align:right">1 proclamateur pour</th></tr></thead><tbody>
           ${list.map(a => { const z = App.terr.zone(a) || {}, pr = App.terr.procl(a), rt = pr ? App.terr.ratio(z.habitants, pr.n) : null;
             return `<tr data-z="${api.esc(a)}"><td><strong>${api.esc(a)}</strong></td><td style="text-align:right"><input type="text" inputmode="numeric" data-zk="habitants" value="${z.habitants ? App.terr.fmt(z.habitants) : ''}" style="width:90px;text-align:right"></td>
               <td style="text-align:right"><input type="text" inputmode="numeric" data-zk="km2" value="${z.km2 ? App.terr.fmt(z.km2) : ''}" style="width:70px;text-align:right"></td>
-              <td><input type="text" data-zk="communes" value="${api.esc((z.communes || []).join(', '))}" placeholder="ex. Vire Normandie, Souleuvre-en-Bocage" style="min-width:260px;width:100%"></td>
+              <td><input type="text" data-zk="communes" value="${api.esc((z.communes || []).join(', '))}" placeholder="ex. Vire Normandie, Souleuvre-en-Bocage" style="min-width:260px;width:100%">${z.nbCommunes ? `<div class="small muted">${z.nbCommunes} communes dans « ${api.esc(z.communesDoc || '')} » : les ${Math.min(8, z.nbCommunes)} principales</div>` : ''}</td>
               <td style="text-align:right;white-space:nowrap">${rt ? `<strong>${App.terr.fmt(rt)}</strong> habitants<div class="small muted" title="${pr.source === 'S-21' ? 'S-21 validées dans l’étude des proclamateurs' : pr.source === 'liste' ? 'proclamateurs de la liste (aucune S-21 pointée)' : 'tableau du cycle'}">${pr.n} procl. · ${pr.source === 'tableau' ? 'cycle' : 'analyse'} ${api.esc(pr.cycle)}</div>` : '<span class="muted small">—</span>'}${z.source ? `<div class="small muted">pop. : ${api.esc(z.source)}</div>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>
         <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Documents de la circonscription</strong>
           <button class="btn" id="tDocAdd">+ Ajouter un document (PDF, image)…</button></div>

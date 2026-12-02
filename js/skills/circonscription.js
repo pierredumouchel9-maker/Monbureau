@@ -1186,8 +1186,8 @@ App.circo = (() => {
         txt(l, x + 6, y - 10, {size: 7.5, color: mute, w: cw - 12}); txt(v, x + 6, y - 24, {font: B, size: i === 2 ? 9.5 : 10.5, color: blue, w: cw - 12}); });
       y -= 36;
       if (rt) { txt(`(${App.terr.fmt(z.habitants)} habitants ÷ ${prz.n} proclamateurs${prz.source === 'S-21' ? ' (S-21 validées)' : prz.source === 'liste' ? ' (liste)' : ''}, analyse du cycle ${prz.cycle})`, M, y - 7, {size: 7.5, color: mute}); y -= 12; }
-      if ((z.communes || []).length) { const ls = wrap(z.communes.join(', '), R, 8.8, W - 2 * M - 135); need(6 + ls.length * 11);
-        txt('Principales communes', M, y - 8, {font: B, size: 8.8}); ls.forEach((l, i) => txt(l, M + 135, y - 8 - i * 11, {size: 8.8})); y -= 6 + ls.length * 11; }
+      if ((z.communes || []).length) { const ls = wrap(z.communes.join(', '), R, 8.8, W - 2 * M - 135); need(6 + Math.max(2, ls.length) * 11);
+        txt('Principales communes', M, y - 8, {font: B, size: 8.8}); if (z.nbCommunes > (z.communes || []).length) txt(`(sur ${z.nbCommunes} communes)`, M, y - 19, {size: 7.5, color: mute}); ls.forEach((l, i) => txt(l, M + 135, y - 8 - i * 11, {size: 8.8})); y -= 6 + Math.max(z.nbCommunes > z.communes.length ? 2 : 1, ls.length) * 11; }
     }
     // responsables (annuaire)
     const mem = members(name), resp = r => mem.filter(p => (p.resp || []).includes(r)).map(p => `${p.prenom || ''} ${(p.nom || '').toUpperCase()}`.trim()).join(', ');
