@@ -167,14 +167,31 @@ App.terr = (() => {
       let C; try { C = await lireCommunes(b, d.name); } catch (e) { console.warn(e); continue; }
       for (const [asm, L] of Object.entries(C)) { const z = zoneDe(asm), avecPop = L.some(c => c.pop);
         const tri = avecPop ? [...L].sort((a, b) => b.pop - a.pop) : L;
-        z.nbCommunes = L.length; z.communesDoc = d.titre || d.name;
+        z.nbCommunes = L.length; z.communesDoc = d.titre || d.name; z.communesToutes = tri.map(c => c.nom);
         if (!z.communesManuel) z.communes = tri.slice(0, MAXC).map(c => c.nom);
         if (avecPop && !z.habManuel && !z.source?.match(/popul/i) && !z.habitants) z.habitants = L.reduce((t, c) => t + c.pop, 0);
         n++; }
     }
-    api.save(); return n;
+    remplirFiches(); api.save(); return n;
   }
-  return {zone, zones, K, ratio, ratioTxt, procl, fmt, lireDocuments, lireDoc, lireCommunes};
+  /* Fiches d'assemblée (Circonscription) : « Communes parcourues » et « Population » complétées d'après le territoire.
+     Une valeur tapée à la main dans la fiche n'est jamais remplacée (seule une valeur mise par l'application est mise à jour). */
+  function remplirFiches() {
+    const S = api.data.modules.circonscription; if (!S?.assemblees) return 0;
+    S.fiches ??= {}; const auto = S.fichesAuto ??= {}; let n = 0;
+    for (const asm of S.assemblees) {
+      const z = zone(asm); if (!z) continue;
+      const f = S.fiches[asm] ??= {}, a = auto[asm] ??= {};
+      const L = z.communesToutes?.length ? z.communesToutes : z.communes || [];
+      const vals = {communes: L.length ? L.join(', ') : '', population: z.habitants ? `${fmt(z.habitants)} habitants` : ''};
+      for (const [k, v] of Object.entries(vals)) {
+        const cur = String(f[k] ?? '').trim();
+        if (v && (!cur || cur === '-' || cur === a[k]) && cur !== v) { f[k] = v; a[k] = v; n++; }
+      }
+    }
+    return n;
+  }
+  return {remplirFiches, zone, zones, K, ratio, ratioTxt, procl, fmt, lireDocuments, lireDoc, lireCommunes};
 })();
 
 /* Territoires S-13 : analyse automatique des relevés d'attribution de territoire (procédure de Pierre, voir js/s13.js).
@@ -242,7 +259,8 @@ App.registerSkill({
         const Z = App.terr.zones(), k = App.terr.K(tr.dataset.z), z = App.terr.zone(tr.dataset.z) || (Z[k] = {nom: tr.dataset.z, communes: []});
         if (i.dataset.zk === 'communes') { z.communes = i.value.split(/[,;]+/).map(x => x.trim()).filter(Boolean); z.communesManuel = true; }
         else { z[i.dataset.zk] = +i.value.replace(/[^\d]/g, '') || 0; z[i.dataset.zk === 'km2' ? 'kmManuel' : 'habManuel'] = !!z[i.dataset.zk]; if (i.dataset.zk === 'habitants') z.source = 'saisie'; }
-        api.save(); home(); });
+        if (i.dataset.zk === 'communes') z.communesToutes = null;
+        App.terr.remplirFiches(); api.save(); home(); });
       api.$('#tDocAdd', el).addEventListener('click', async () => {
         const file = await api.pickFile('.pdf,application/pdf,image/*,.xlsx,.xlsm,.csv'); if (!file) return;
         await api.docs.add(file, {module: 'territoires', kind: 'circo-doc', titre: file.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ')});

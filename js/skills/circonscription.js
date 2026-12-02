@@ -1196,7 +1196,9 @@ App.circo = (() => {
     if (R0.length) { titre('Responsables');
       for (const [l, v] of R0) { need(13); txt(l, M, y - 8, {font: B, size: 9}); txt(v, M + 120, y - 8, {size: 9, w: W - 2 * M - 120}); y -= 13; } }
     // fiche de l'assemblée
-    const champs = FICHE.filter(x => String(f[x.k] || '').trim() && String(f[x.k]).trim() !== '-' && x.k !== 'cca' && x.k !== 'numero');
+    // communes et population reprises du territoire : déjà dans la rubrique « Territoire de l'assemblée »
+    const dejaTerr = k => z && ['communes', 'population'].includes(k) && String(f[k]).trim() === String(S.fichesAuto?.[name]?.[k] ?? '').trim();
+    const champs = FICHE.filter(x => String(f[x.k] || '').trim() && String(f[x.k]).trim() !== '-' && x.k !== 'cca' && x.k !== 'numero' && !dejaTerr(x.k));
     titre('Fiche de l’assemblée');
     if (!champs.length) { txt('Fiche non renseignée.', M, y - 8, {color: mute}); y -= 18; }
     for (const x of champs) { const lw = 135, ls = wrap(f[x.k], R, 8.8, W - 2 * M - lw).filter((l, i, a) => l || (i && i < a.length - 1)); need(5 + ls.length * 11);
@@ -1207,6 +1209,7 @@ App.circo = (() => {
     return doc.save();
   }
   function assembleeView(el, name) {
+    if (App.terr?.remplirFiches()) api.save();   // communes et population du territoire (Territoires S-13)
     const S = store(), cycles = sortedCycles();
     const f = S.fiches[name] ??= {};
     const mem = members(name), last = cycles.at(-1);
