@@ -178,7 +178,7 @@ App.esp = (() => {
   // à la main ne bougent pas. Communes situées : chaque assemblée va dans la classe la plus proche de ses pionniers (domicile, sinon salle
   // de l'assemblée), dans la limite de l'effectif (50, ou classes équilibrées si demandé) ; en commençant par les assemblées pour qui
   // le choix compte le plus. Sinon : assemblées d'une même ville ensemble, classe de leur ville, puis classe la moins remplie.
-  function repartir(E) {
+  function repartirBase(E) {
     const C = E.classes, L = actifs(E); if (!C.length) return 0;
     const geo = geoPret(E), max = Number(E.max) || MAX, load = Object.fromEntries(C.map(c => [c.id, 0])), groups = new Map();
     const cap = E.equilibre ? Math.min(max, Math.ceil(L.length / C.length * 1.1)) : max;
@@ -204,6 +204,47 @@ App.esp = (() => {
     for (const ps of reste2) { const fit = moinsPlein().find(id => load[id] + ps.length <= cap); if (fit) put(ps, fit); else for (const p of ps) put([p], moinsPlein()[0]); }
     return L.length;
   }
+  /* Anciens et assistants pionniers répartis entre les classes : tant qu'une classe en a 2 de plus qu'une autre, un frère
+     (avec son épouse : même nom, même assemblée) passe dans la classe qui en a le moins — celui dont le trajet s'allonge le moins.
+     Les élèves placés à la main et les assemblées dont vous avez choisi la classe ne bougent pas. */
+  const fonction = p => soeur(p) ? '' : p.fonction !== undefined ? p.fonction : (person(p)?.fonction || '');
+  function equilibrerFonctions(E) {
+    const C = E.classes, L = actifs(E); if (C.length < 2) return 0;
+    const max = Number(E.max) || MAX, cap = E.equilibre ? Math.min(max, Math.ceil(L.length / C.length * 1.1)) : max;
+    let moves = 0;
+    for (const f of ['Ancien', 'Assistant']) for (let it = 0; it < 60; it++) {
+      const nb = id => L.filter(p => p.classe === id && fonction(p) === f).length, load = id => L.filter(p => p.classe === id).length;
+      const ids = C.map(c => c.id).sort((a, b) => nb(b) - nb(a)), hi = ids[0], lo = ids.at(-1);
+      if (nb(hi) - nb(lo) <= 1) break;
+      const cands = L.filter(p => p.classe === hi && fonction(p) === f && !p.fixe && !(E.prefs || {})[p.asm]).map(p => {
+        const unit = L.filter(x => x.classe === hi && !x.fixe && (x === p || (x.asm === p.asm && N(x.nom) === N(p.nom) && soeur(x))));
+        const posL = coord(lieuClasse(C.find(c => c.id === lo))), posH = coord(lieuClasse(C.find(c => c.id === hi)));
+        const cout = unit.reduce((t, x) => { const q = coord(lieuEleve(x)); return t + (q && posL && posH ? km(q, posL) - km(q, posH) : 0); }, 0);
+        return {unit, cout};
+      });
+      const ok = cands.filter(c => load(lo) + c.unit.length <= cap).sort((a, b) => a.cout - b.cout || a.unit.length - b.unit.length);
+      if (ok.length) { for (const x of ok[0].unit) x.classe = lo; moves++; continue; }
+      // classe complète : échange avec un élève (ou un couple) sans fonction de l'autre classe
+      const posL = coord(lieuClasse(C.find(c => c.id === lo))), posH = coord(lieuClasse(C.find(c => c.id === hi)));
+      const dk = (x, from, to) => { const q = coord(lieuEleve(x)); return q && from && to ? km(q, to) - km(q, from) : 0; };
+      const vus = new Set(), autres = [];
+      for (const p of L.filter(p => p.classe === lo && !p.fixe && !(E.prefs || {})[p.asm])) {
+        if (vus.has(p.id)) continue;
+        const unit = L.filter(x => x.classe === lo && !x.fixe && x.asm === p.asm && N(x.nom) === N(p.nom)); unit.forEach(x => vus.add(x.id));
+        if (unit.some(x => fonction(x))) continue;
+        autres.push({unit, cout: unit.reduce((t, x) => t + dk(x, posL, posH), 0)});
+      }
+      let best = null;
+      for (const c of cands) for (const u of autres) {
+        if (load(lo) - u.unit.length + c.unit.length > cap || load(hi) - c.unit.length + u.unit.length > cap) continue;
+        const t = c.cout + u.cout; if (!best || t < best.t) best = {c, u, t};
+      }
+      if (!best) break;
+      for (const x of best.c.unit) x.classe = lo; for (const x of best.u.unit) x.classe = hi; moves++;
+    }
+    return moves;
+  }
+  function repartir(E) { const n = repartirBase(E); if (E.fonctions !== false) equilibrerFonctions(E); return n; }
   // distance d'un élève à sa classe (km, à vol d'oiseau)
   const kmEleve = (E, p) => { const C = classeOf(E, p); return C ? km(coord(lieuEleve(p)), coord(lieuClasse(C))) : null; };
 
@@ -422,7 +463,7 @@ function doGet(e) {
     return doc.save();
   }
   return {store, MAX, N, isoFr, longDate, court, datesTxt, title, nomOf, soeur, lieuTxt, classeOf, actifs, libC, formateursTxt, tel, mail, asmCanon, splitNom, sameNom, estFormateur,
-    parsePdf, parseXlsx, repartir, situer, aSituer, geoPret, lieuEleve, lieuClasse, lieuSalleAsm, coord, km, kmEleve, centre, QUESTIONS, reponseMail, formBase, lien, values, modele, lettreBytes, lettreNom, importLettre, editLettre, lireReponses, presence, script, cleWeb, recupererSheet, classesPdf, masqueToHtml};
+    parsePdf, parseXlsx, repartir, situer, aSituer, geoPret, lieuEleve, lieuClasse, lieuSalleAsm, coord, km, kmEleve, centre, QUESTIONS, reponseMail, formBase, lien, values, modele, lettreBytes, lettreNom, importLettre, editLettre, lireReponses, presence, fonction, equilibrerFonctions, script, cleWeb, recupererSheet, classesPdf, masqueToHtml};
 })();
 
 App.registerSkill({
@@ -486,10 +527,11 @@ App.registerSkill({
     const geo = X.geoPret(E), aSit = X.aSituer(E).length, loc = A.map(p => X.lieuEleve(p)).filter(l => X.coord(l)), nDom = loc.filter(l => l.src === 'domicile').length;
     const kmTxt = d => d == null ? '' : `${Math.round(d)} km`;
     const moyKm = C => { const d = A.filter(p => p.classe === C.id).map(p => X.kmEleve(E, p)).filter(x => x != null); return d.length ? Math.round(d.reduce((t, x) => t + x, 0) / d.length) : null; };
-    const classeCard = (C, i) => { const n = nbC(C), fr = A.filter(p => p.classe === C.id && !X.soeur(p)).length;
+    const classeCard = (C, i) => { const n = nbC(C), fr = A.filter(p => p.classe === C.id && !X.soeur(p)).length, nA = A.filter(p => p.classe === C.id && X.fonction(p) === 'Ancien').length, nS = A.filter(p => p.classe === C.id && X.fonction(p) === 'Assistant').length;
       return `<div class="card stack" data-c="${C.id}">
         <div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><strong style="font-size:1.05rem">Classe <input type="text" data-cf="code" value="${api.esc(C.code)}" style="width:130px;font-weight:600"></strong>
-          <span class="pill" style="${n > max ? 'background:#fde2e1;color:#a61b1b' : ''}">${n}/${max} élèves · ${fr} fr. · ${n - fr} sœurs</span></div>
+          <span class="stack" style="gap:3px;align-items:flex-end"><span class="pill" style="${n > max ? 'background:#fde2e1;color:#a61b1b' : ''}">${n}/${max} élèves · ${fr} fr. · ${n - fr} sœurs</span>
+            <span class="pill" style="background:#eef4fb">${nA} ancien${nA > 1 ? 's' : ''} · ${nS} assistant${nS > 1 ? 's' : ''}</span></span></div>
         <div class="form-grid">
           <label class="field"><span>Premier jour (lundi)</span><input type="date" data-cf="debut" value="${C.debut || ''}"></label>
           <label class="field"><span>Dernier jour (samedi)</span><input type="date" data-cf="fin" value="${C.fin || ''}"></label>
@@ -523,9 +565,10 @@ App.registerSkill({
         <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn" id="sGeo" ${aSit ? '' : 'disabled'} title="Situe les communes des salles et des domiciles avec le service public geo.api.gouv.fr">📍 Situer les communes${aSit ? ` (${aSit})` : ' ✔'}</button>
           <span class="small ${geo ? '' : 'muted'}">${loc.length}/${A.length} élèves situés (${nDom} par leur domicile dans l’annuaire, ${loc.length - nDom} par la salle de leur assemblée)${E.classes.length > 1 && !E.classes.every(C => X.coord(X.lieuClasse(C))) ? ' · <span style="color:#b35c00">adresse (code postal) d’une classe à compléter</span>' : ''}</span>
-          <label class="row small" style="margin-left:auto"><input type="checkbox" id="sEq" ${E.equilibre ? 'checked' : ''}> Classes équilibrées (±10 %)</label></div>
+          <label class="row small" style="margin-left:auto"><input type="checkbox" id="sFct" ${E.fonctions !== false ? 'checked' : ''}> Répartir les anciens et les assistants</label>
+          <label class="row small"><input type="checkbox" id="sEq" ${E.equilibre ? 'checked' : ''}> Classes équilibrées (±10 %)</label></div>
         <p class="small muted" style="margin:0">${geo ? 'Chaque assemblée va dans la classe la plus proche de ses pionniers (domicile dans l’annuaire, sinon salle du Royaume de l’assemblée), sans dépasser l’effectif maximum ; les assemblées pour qui le choix compte le plus passent en premier.' : 'Situez les communes pour répartir selon les distances (domiciles des pionniers dans l’annuaire, salles du Royaume des fiches d’assemblée, salles des classes). Sinon, une assemblée va dans la classe de sa ville, puis dans la moins remplie.'}
-          Les élèves d’une même assemblée restent ensemble. Une classe choisie pour une assemblée est toujours respectée ; un élève déplacé à la main ne bouge plus (📌). Seuls les codes postaux et noms de communes sont envoyés au service public, jamais un nom ni une rue.</p>
+          Les élèves d’une même assemblée restent ensemble ; seuls quelques anciens ou assistants (avec leur épouse) peuvent changer de classe pour que chaque classe en ait autant (case « Répartir les anciens et les assistants »). Une classe choisie pour une assemblée est toujours respectée ; un élève déplacé à la main ne bouge plus (📌). Seuls les codes postaux et noms de communes sont envoyés au service public, jamais un nom ni une rue.</p>
         <div class="table-wrap"><table class="list"><thead><tr><th>Assemblée</th><th style="text-align:right">Élèves</th>${geo ? '<th>Distance des classes</th>' : ''}<th>Classe choisie</th><th>Répartis</th></tr></thead><tbody>
           ${asms.map(a => { const L = A.filter(p => (p.asm || '—') === a), par = E.classes.map(c => [c, L.filter(p => p.classe === c.id).length]).filter(([, n]) => n);
             const cg = geo ? X.centre(L) : null, ds = cg ? E.classes.map(c => [c, X.km(cg, X.coord(X.lieuClasse(c)))]) : [], best = ds.length ? Math.min(...ds.map(x => x[1] ?? 1e9)) : null;
@@ -540,7 +583,7 @@ App.registerSkill({
             <option value="sans" ${st.f === 'sans' ? 'selected' : ''}>Sans classe (${sansC.length})</option><option value="attente" ${st.f === 'attente' ? 'selected' : ''}>Sans réponse (${A.length - rep})</option><option value="non" ${st.f === 'non' ? 'selected' : ''}>Absents (${non})</option><option value="exclus" ${st.f === 'exclus' ? 'selected' : ''}>Retirés de la liste (${E.eleves.length - A.length})</option></select>
           <button class="btn" id="sAdd">+ Élève</button></div></div>
         <div class="table-wrap"><table class="list"><thead><tr><th>Élève</th><th>Assemblée</th><th>Classe</th><th>Portable / mail</th><th>Réponse</th><th></th></tr></thead><tbody>
-          ${vis.map(p => `<tr data-p="${p.id}"><td><strong>${api.esc(`${p.civ ? p.civ + ' ' : ''}${X.nomOf(p)}`)}</strong><div class="small muted">${p.ident ? `n° ${api.esc(p.ident)}` : ''}${p.bapteme ? ` · baptisé${X.soeur(p) ? 'e' : ''} le ${X.court(p.bapteme)}` : ''}${p.exclu === 'formateur' ? ' · <span style="color:#b35c00">formateur</span>' : ''}</div></td>
+          ${vis.map(p => `<tr data-p="${p.id}"><td><strong>${api.esc(`${p.civ ? p.civ + ' ' : ''}${X.nomOf(p)}`)}</strong><div class="small muted">${p.ident ? `n° ${api.esc(p.ident)}` : ''}${p.bapteme ? ` · baptisé${X.soeur(p) ? 'e' : ''} le ${X.court(p.bapteme)}` : ''}${p.exclu === 'formateur' ? ' · <span style="color:#b35c00">formateur</span>' : ''}</div>${X.soeur(p) ? '' : `<select data-fct class="small" style="width:auto;padding:1px 4px;font-size:.8rem;margin-top:2px${X.fonction(p) ? ';background:#eef4fb;font-weight:600' : ''}" title="D’après l’annuaire ; modifiable ici">${['', 'Ancien', 'Assistant'].map(f => `<option value="${f}" ${X.fonction(p) === f ? 'selected' : ''}>${f || 'proclamateur'}</option>`).join('')}</select>`}</td>
             <td class="small">${api.esc(p.asm || '')}</td>
             <td>${p.exclu ? `<button class="btn" data-inc>Remettre</button>` : `<select data-cl style="width:auto">${optC(p.classe)}</select>${geo && X.kmEleve(E, p) != null ? ` <span class="small muted" title="À vol d’oiseau, depuis ${X.lieuEleve(p).src === 'domicile' ? 'son domicile' : 'la salle de son assemblée'}">≈ ${kmTxt(X.kmEleve(E, p))}</span>` : ''}${p.fixe ? ' <span title="Placé à la main : la répartition automatique ne le déplace pas. Cliquez pour libérer." data-unfix style="cursor:pointer">📌</span>' : ''}`}</td>
             <td class="small">${api.esc(X.tel(p))}${X.mail(p) ? `<div class="muted">${api.esc(X.mail(p))}</div>` : ''}</td>
@@ -590,6 +633,7 @@ App.registerSkill({
     });
     // ---- répartition ----
     api.$('#sEq', el).onchange = e => { E.equilibre = e.target.checked; save(); };
+    api.$('#sFct', el).onchange = e => { E.fonctions = e.target.checked; save(); };
     api.$('#sGeo', el).onclick = async e => {
       const b = e.target; b.disabled = true;
       try { const r = await X.situer(E, (i, n) => { b.textContent = `📍 ${i}/${n}…`; }); save();
@@ -609,6 +653,7 @@ App.registerSkill({
     const P = tr => E.eleves.find(p => p.id === tr.dataset.p);
     el.querySelectorAll('tr[data-p]').forEach(tr => { const p = P(tr);
       tr.querySelector('[data-cl]')?.addEventListener('change', e => { p.classe = e.target.value || null; p.fixe = !!p.classe; save(); draw(); });
+      tr.querySelector('[data-fct]')?.addEventListener('change', e => { p.fonction = e.target.value; save(); draw(); });
       tr.querySelector('[data-unfix]')?.addEventListener('click', () => { p.fixe = false; save(); draw(); });
       tr.querySelector('[data-inc]')?.addEventListener('click', () => { delete p.exclu; save(); draw(); });
       tr.querySelector('[data-ex]')?.addEventListener('click', () => { p.exclu = 'retire'; p.classe = null; p.fixe = false; save(); draw(); });
