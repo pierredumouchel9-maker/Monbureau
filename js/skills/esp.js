@@ -250,6 +250,10 @@ App.esp = (() => {
 
   /* ---------- Lien du formulaire et QR code ---------- */
   const ymd = s => String(s || '').replace(/-/g, '');
+  // mêmes choix que le formulaire en ligne (esp.html)
+  const CHOIX = {presence: ['Oui, je serai présent(e)', 'Non, je ne pourrai pas être présent(e)'], manuel: ['Version papier', 'Version électronique', 'Les deux'],
+    repas: ['Je prendrai le repas sur place', 'J’apporterai mon repas'], hebergement: ['Je n’ai pas besoin d’hébergement', 'J’aurais besoin d’un hébergement'],
+    transport: ['Je viens par mes propres moyens', 'Je peux proposer des places en covoiturage', 'Je cherche une place en covoiturage']};
   const QUESTIONS = {m: 'Manuel (papier / électronique)', r: 'Repas de midi', g: 'Contraintes pour les repas', h: 'Hébergement', c: 'Transport / covoiturage'};
   const reponseMail = E => E.mail || api.data.settings.profil?.email || '';
   function formBase() { try { return new URL('esp.html', document.baseURI).href.replace(/[?#].*$/, ''); } catch (e) { return ''; } }
@@ -409,7 +413,9 @@ function doGet(e) {
   function appliquer(E, r, recu) {
     const p = E.eleves.find(x => r.ref && r.ref !== '-' && (x.ident === r.ref || x.id === r.ref)) || E.eleves.find(x => r.nom && (N(nomOf(x)) === N(r.nom) || N(`${x.nom} ${x.prenom}`) === N(r.nom) || N(`${x.civ} ${nomOf(x)}`) === N(r.nom)));
     if (!p) return null;
-    p.rep = {...r, recu: recu || new Date().toISOString().slice(0, 10)};
+    const parMoi = /\(réponse saisie par le responsable\)/.test(r.remarques || '');
+    p.rep = {...r, remarques: String(r.remarques || '').replace(/\s*\(réponse saisie par le responsable\)/, '').trim(), recu: recu || new Date().toISOString().slice(0, 10)}; delete p.rep.saisi;
+    if (parMoi) p.rep.par = 'moi'; else delete p.rep.par;
     if (r.portable) p.tel = r.portable; if (r.mail) p.mail = r.mail;
     return p;
   }
@@ -422,7 +428,10 @@ function doGet(e) {
     let ok = 0; const inconnus = [], vus = new Set();
     for (const row of rows) {
       const o = Object.fromEntries(Object.entries(K).map(([k, h]) => [k, String(row[col[h]] ?? '').trim()]));
-      const recu = (/(\d{2})\/(\d{2})\/(\d{4})/.exec(row[col['recu le']] || '') || []).slice(1).reverse().join('-') || undefined;
+      const m = /(\d{2})\/(\d{2})\/(\d{4})\s*(\d{1,2}:\d{2}(?::\d{2})?)?/.exec(row[col['recu le']] || ''), recu = m ? `${m[3]}-${m[2]}-${m[1]}` : undefined, quand = m ? `${recu}T${(m[4] || '00:00').padStart(5, '0')}` : '';
+      // une réponse que vous avez saisie à la place du pionnier n'est remplacée que par une réponse plus récente de sa part
+      const cible = E.eleves.find(x => o.ref && (x.ident === o.ref || x.id === o.ref));
+      if (cible?.rep?.par === 'moi' && cible.rep.saisi && quand && quand < cible.rep.saisi.slice(0, 16)) { vus.add(cible.id); continue; }
       const p = appliquer(E, o, recu); if (p) { if (!vus.has(p.id)) ok++; vus.add(p.id); } else if (o.nom || o.ref) inconnus.push(o.nom || o.ref);
     }
     E.webLu = new Date().toISOString();
@@ -463,7 +472,7 @@ function doGet(e) {
     return doc.save();
   }
   return {store, MAX, N, isoFr, longDate, court, datesTxt, title, nomOf, soeur, lieuTxt, classeOf, actifs, libC, formateursTxt, tel, mail, asmCanon, splitNom, sameNom, estFormateur,
-    parsePdf, parseXlsx, repartir, situer, aSituer, geoPret, lieuEleve, lieuClasse, lieuSalleAsm, coord, km, kmEleve, centre, QUESTIONS, reponseMail, formBase, lien, values, modele, lettreBytes, lettreNom, importLettre, editLettre, lireReponses, presence, fonction, equilibrerFonctions, script, cleWeb, recupererSheet, classesPdf, masqueToHtml};
+    parsePdf, parseXlsx, repartir, situer, aSituer, geoPret, lieuEleve, lieuClasse, lieuSalleAsm, coord, km, kmEleve, centre, QUESTIONS, reponseMail, formBase, lien, values, modele, lettreBytes, lettreNom, importLettre, editLettre, lireReponses, presence, fonction, CHOIX, equilibrerFonctions, script, cleWeb, recupererSheet, classesPdf, masqueToHtml};
 })();
 
 App.registerSkill({
@@ -544,7 +553,7 @@ App.registerSkill({
     const optC = sel => `<option value="">— sans classe —</option>${E.classes.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${api.esc(c.code)}</option>`).join('')}`;
     const q = X.N(st.q), vis = E.eleves.filter(p => (st.f === 'exclus' ? p.exclu : !p.exclu) && (!st.f || st.f === 'exclus' || (st.f === 'sans' ? !E.classes.some(c => c.id === p.classe) : st.f === 'attente' ? !p.rep : st.f === 'non' ? X.presence(p) === 'non' : p.classe === st.f))
       && (!q || X.N(`${p.prenom} ${p.nom} ${p.asm} ${p.ident}`).includes(q))).sort((a, b) => String(a.asm).localeCompare(String(b.asm), 'fr') || a.nom.localeCompare(b.nom, 'fr'));
-    const pres = p => { const r = X.presence(p); return r === 'oui' ? '<span class="pill" style="background:#e3f4e4;color:#1e6b25">✔ présent(e)</span>' : r === 'non' ? '<span class="pill" style="background:#fde2e1;color:#a61b1b">✖ absent(e)</span>' : r ? '<span class="pill">réponse reçue</span>' : p.envoye ? `<span class="small muted">invité le ${X.court(p.envoye)}</span>` : '<span class="small muted">—</span>'; };
+    const pres = p => { const r = X.presence(p), par = p.rep?.par === 'moi' ? ' <span class="small muted" title="Réponse saisie par vous">(par vous)</span>' : ''; return (r === 'oui' ? '<span class="pill" style="background:#e3f4e4;color:#1e6b25">✔ présent(e)</span>' : r === 'non' ? '<span class="pill" style="background:#fde2e1;color:#a61b1b">✖ absent(e)</span>' : r ? '<span class="pill">réponse reçue</span>' : p.envoye ? `<span class="small muted">invité le ${X.court(p.envoye)}</span>` : '<span class="small muted">—</span>') + par; };
     const repTip = p => p.rep ? Object.entries({'Raison de l’absence': p.rep.raison, Manuel: p.rep.manuel, Repas: p.rep.repas, 'Contraintes repas': p.rep.regime, Hébergement: p.rep.hebergement, Transport: p.rep.transport, Remarques: p.rep.remarques}).filter(([, v]) => v).map(([k, v]) => `${k} : ${v}`).join('\n') : '';
     el.innerHTML = `${head}
       <div class="row" style="margin-bottom:12px;gap:8px;flex-wrap:wrap">
@@ -588,7 +597,7 @@ App.registerSkill({
             <td>${p.exclu ? `<button class="btn" data-inc>Remettre</button>` : `<select data-cl style="width:auto">${optC(p.classe)}</select>${geo && X.kmEleve(E, p) != null ? ` <span class="small muted" title="À vol d’oiseau, depuis ${X.lieuEleve(p).src === 'domicile' ? 'son domicile' : 'la salle de son assemblée'}">≈ ${kmTxt(X.kmEleve(E, p))}</span>` : ''}${p.fixe ? ' <span title="Placé à la main : la répartition automatique ne le déplace pas. Cliquez pour libérer." data-unfix style="cursor:pointer">📌</span>' : ''}`}</td>
             <td class="small">${api.esc(X.tel(p))}${X.mail(p) ? `<div class="muted">${api.esc(X.mail(p))}</div>` : ''}</td>
             <td title="${api.esc(repTip(p))}">${pres(p)}${p.rep?.remarques || p.rep?.regime || p.rep?.raison ? ' 💬' : ''}${X.presence(p) === 'non' && p.rep?.raison ? `<div class="small muted">${api.esc(p.rep.raison)}</div>` : ''}</td>
-            <td style="white-space:nowrap">${p.exclu ? '' : `<button class="btn" data-lp ${X.classeOf(E, p) ? '' : 'disabled'}>Invitation PDF</button> <button class="btn ghost" data-rep title="Saisir ou voir la réponse">✎</button> <button class="btn ghost" data-ex title="Retirer de la liste (ne suit pas l’école)">✕</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucun élève.</td></tr>'}</tbody></table></div></div>
+            <td style="white-space:nowrap">${p.exclu ? '' : `<button class="btn" data-lp ${X.classeOf(E, p) ? '' : 'disabled'}>Invitation PDF</button> <button class="btn ghost" data-rep title="Répondre à sa place (ou voir et corriger sa réponse)">✎ Répondre</button> <button class="btn ghost" data-ex title="Retirer de la liste (ne suit pas l’école)">✕</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucun élève.</td></tr>'}</tbody></table></div></div>
 
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;align-items:start">
         <div class="card stack"><strong>Invitation</strong>
@@ -660,16 +669,39 @@ App.registerSkill({
       tr.querySelector('[data-lp]')?.addEventListener('click', async () => { try { api.download(X.lettreNom(E, p), new Blob([await X.lettreBytes(E, p)], {type: 'application/pdf'})); } catch (err) { console.error(err); api.toast('Erreur PDF : ' + err.message, 'error'); } });
       tr.querySelector('[data-rep]')?.addEventListener('click', () => saisirRep(p));
     });
+    // Répondre à la place d'un pionnier : les mêmes questions que le formulaire en ligne
     const saisirRep = async p => {
-      const r = p.rep || {}, f = (k, l, ph = '') => `<label class="field"><span>${l}</span><input type="text" data-k="${k}" value="${api.esc(r[k] || '')}" placeholder="${api.esc(ph)}"></label>`;
-      const out = await api.modal({title: `Réponse — ${X.nomOf(p)}`, body: `<div class="form-grid">
-        <label class="field"><span>Présence</span><select data-k="presence"><option value="">—</option><option ${/^oui/i.test(r.presence || '') ? 'selected' : ''}>Oui, je serai présent(e)</option><option ${/^non/i.test(r.presence || '') ? 'selected' : ''}>Non, je ne pourrai pas être présent(e)</option></select></label>
-        ${f('raison', 'Raison de l’absence')}${f('portable', 'Portable', X.tel(p))}${f('mail', 'Mail', X.mail(p))}${f('manuel', 'Manuel')}${f('repas', 'Repas')}${f('regime', 'Contraintes repas')}${f('hebergement', 'Hébergement')}${f('transport', 'Transport')}
-        <label class="field wide"><span>Remarques</span><input type="text" data-k="remarques" value="${api.esc(r.remarques || '')}"></label></div>`,
-        actions: [{label: 'Annuler', value: null}, ...(p.rep ? [{label: 'Effacer la réponse', value: 'del'}] : []), {label: 'Enregistrer', kind: 'primary', onClick: b => Object.fromEntries([...b.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.value.trim()]))}]});
+      const r = p.rep || {}, qs = E.questions ?? 'mrghc', C = X.classeOf(E, p);
+      const radios = (k, label) => `<div class="field wide" style="margin:0"><span>${label}</span>${X.CHOIX[k].map(o => `<label class="row small" style="padding:3px 0"><input type="radio" name="r_${k}" value="${api.esc(o)}" ${r[k] === o ? 'checked' : ''}> ${api.esc(o)}</label>`).join('')}</div>`;
+      const txt = (k, label, ph = '') => `<label class="field wide" style="margin:0"><span>${label}</span><input type="text" data-k="${k}" value="${api.esc(r[k] || '')}" placeholder="${api.esc(ph)}"></label>`;
+      const out = await api.modal({title: `Répondre à la place de ${X.nomOf(p)}`, wide: true, body: `<div class="stack" style="gap:12px">
+        <p class="small muted" style="margin:0">${api.esc(p.asm || '')}${C ? ` · classe ${api.esc(C.code)}, ${api.esc(X.datesTxt(C.debut, C.fin))}` : ''}. Notez ses réponses, par exemple après l’avoir appelé(e).${r.recu ? ` Réponse actuelle du ${X.court(r.recu)}${r.par === 'moi' ? ' (saisie par vous)' : ''}.` : ''}</p>
+        ${radios('presence', 'Sera-t-il (elle) présent(e) ?')}
+        <div id="rRaison" ${/^non/i.test(r.presence || '') ? '' : 'hidden'}>${txt('raison', 'Raison de l’absence')}</div>
+        <div class="form-grid">${txt('portable', 'Téléphone portable', X.tel(p)).replace(' wide', '')}${txt('mail', 'Adresse mail', X.mail(p)).replace(' wide', '')}</div>
+        ${qs.includes('m') ? radios('manuel', 'Manuel de l’école') : ''}${qs.includes('r') ? radios('repas', 'Repas de midi') : ''}${qs.includes('g') ? txt('regime', 'Contraintes pour les repas') : ''}
+        ${qs.includes('h') ? radios('hebergement', 'Hébergement') : ''}${qs.includes('c') ? radios('transport', 'Transport') : ''}
+        ${txt('remarques', 'Autres informations utiles pour l’organisation')}
+        ${E.lienMode === 'sheet' && E.webApp ? '<label class="row small"><input type="checkbox" id="rSheet" checked> Ajouter aussi cette réponse dans ma feuille Google Sheets</label>' : ''}</div>`,
+        actions: [{label: 'Annuler', value: null}, ...(p.rep ? [{label: 'Effacer la réponse', value: 'del'}] : []), {label: 'Enregistrer', kind: 'primary', onClick: b => {
+          const o = Object.fromEntries([...b.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.value.trim()]));
+          for (const k of Object.keys(X.CHOIX)) { const c = b.querySelector(`input[name=r_${k}]:checked`); o[k] = c ? c.value : (r[k] || ''); }
+          if (!o.presence) { api.toast('Indiquez s’il (elle) sera présent(e)', 'error'); return false; }
+          if (!/^non/i.test(o.presence)) o.raison = '';
+          o.$sheet = !!b.querySelector('#rSheet')?.checked; return o; }}],
+        onMount: b => b.querySelectorAll('input[name=r_presence]').forEach(x => x.addEventListener('change', () => { api.$('#rRaison', b).hidden = !/^Non/.test(x.value); }))});
       if (!out) return;
-      if (out === 'del') delete p.rep; else { p.rep = {...out, recu: r.recu || new Date().toISOString().slice(0, 10)}; if (out.portable) p.tel = out.portable; if (out.mail) p.mail = out.mail; }
+      if (out === 'del') { delete p.rep; save(); draw(); return; }
+      const {$sheet, ...o} = out, now = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString();   // heure locale, comme la feuille Google
+      p.rep = {...o, ref: p.ident || p.id, nom: X.nomOf(p), recu: now.slice(0, 10), par: 'moi', saisi: now};
+      if (o.portable) p.tel = o.portable; if (o.mail) p.mail = o.mail;
       save(); draw();
+      if ($sheet) {
+        try { await fetch(E.webApp, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'},
+            body: JSON.stringify({...o, ref: p.ident || p.id, nom: X.nomOf(p), classe: C?.code || '', remarques: [o.remarques, '(réponse saisie par le responsable)'].filter(Boolean).join(' ')})});
+          api.toast('Réponse enregistrée, aussi dans votre feuille Google Sheets'); }
+        catch (e) { api.toast('Réponse enregistrée dans Mon Bureau (la feuille Google n’a pas pu être jointe)', 'error'); }
+      } else api.toast('Réponse enregistrée');
     };
     api.$('#sAdd', el).onclick = async () => {
       const out = await api.modal({title: 'Ajouter un élève', body: `<div class="form-grid">
