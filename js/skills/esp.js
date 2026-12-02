@@ -742,7 +742,7 @@ App.registerSkill({
           <div class="small">${oui} présent${oui > 1 ? 's' : ''} confirmé${oui > 1 ? 's' : ''} · ${non} absent${non > 1 ? 's' : ''} · ${A.length - rep} sans réponse</div>
           ${E.lienMode === 'sheet' ? `<p class="small muted" style="margin:0">Les réponses s’enregistrent dans votre feuille Google Sheets (onglet « Réponses ESP »). « Récupérer » les reporte ici : chaque réponse est rattachée à l’élève, son portable et son mail sont mis à jour.${E.webLu ? ` Dernière récupération : ${new Date(E.webLu).toLocaleString('fr-FR', {dateStyle: 'short', timeStyle: 'short'})}.` : ''}</p>`
             : '<p class="small muted" style="margin:0">Collez ici le texte des mails reçus (un ou plusieurs à la fois) : chaque réponse est rattachée à l’élève grâce à sa référence, et son portable et son mail sont mis à jour.</p>'}
-          <div class="row" style="gap:6px;flex-wrap:wrap">${E.lienMode === 'sheet' ? `<button class="btn primary" id="sGet" ${E.webApp ? '' : 'disabled'}>↻ Récupérer les réponses</button><button class="btn" id="sColle">Coller des réponses…</button>` : '<button class="btn primary" id="sColle">Coller des réponses…</button>'}<button class="btn" id="sList" ${E.classes.length ? '' : 'disabled'}>Listes des classes (PDF)</button></div></div></div>`;
+          <div class="row" style="gap:6px;flex-wrap:wrap">${E.lienMode === 'sheet' ? `<button class="btn primary" id="sGet" ${E.webApp ? '' : 'disabled'}>↻ Récupérer les réponses</button><button class="btn" id="sDiag" ${E.webApp ? '' : 'disabled'} title="Vérifie le lien avec votre feuille Google et montre ce qu’elle contient">🔍 Diagnostic</button><button class="btn" id="sColle">Coller des réponses…</button>` : '<button class="btn primary" id="sColle">Coller des réponses…</button>'}<button class="btn" id="sList" ${E.classes.length ? '' : 'disabled'}>Listes des classes (PDF)</button></div></div></div>`;
 
     // ---- école ----
     api.$('#sSel', el).onchange = e => { st.id = e.target.value; draw(); };
@@ -897,6 +897,32 @@ App.registerSkill({
         if (j.erreur) return api.toast('Le script répond mais la clé ne correspond pas : recopiez le script affiché par « Revoir l’installation », puis Déployer › Gérer les déploiements › modifier › Nouvelle version.', 'error');
         api.toast((j.lignes || []).some(l => l[1] === 'TEST') ? 'Tout fonctionne : la ligne de test est dans votre feuille « Réponses ESP ».' : 'Le script répond, mais la ligne de test n’apparaît pas encore : réessayez dans un instant.');
       } catch (err) { api.toast('Le script ne répond pas : vérifiez l’adresse et « Qui a accès : Tout le monde ». (' + err.message + ')', 'error'); }
+    });
+    api.$('#sDiag', el)?.addEventListener('click', async () => {
+      const lignes = [], ok = t => lignes.push(`<li>✅ ${t}</li>`), ko = t => lignes.push(`<li>❌ ${t}</li>`), info = t => lignes.push(`<li>ℹ️ ${t}</li>`);
+      const url = (E.webApp || '').trim(); let tableau = '';
+      /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url) ? ok('Adresse du script au bon format (…/exec)') : ko(`Adresse du script inhabituelle : « ${api.esc(url)} ». Elle doit commencer par https://script.google.com/macros/s/ et finir par /exec (pas l’adresse de la feuille, ni /dev).`);
+      const ex = avecClasse()[0], l = ex ? X.lien(E, ex) : '';
+      if (ex) { const w = new URLSearchParams(l.split('#')[1] || '').get('w'); w === url ? ok('Les liens des invitations envoient bien les réponses à ce script') : ko(`Les liens des invitations ne pointent pas vers ce script (${api.esc(w || 'aucun')}).`); }
+      if (E.eleves.some(p => p.envoye)) info('Si des invitations ont été produites <b>avant</b> que l’adresse du script soit enregistrée, leurs QR codes ne savent pas où enregistrer : produisez-les de nouveau.');
+      try {
+        const r = await fetch(`${url}?cle=${encodeURIComponent(X.cleWeb(E))}&t=${Date.now()}`, {cache: 'no-store'}), txt = await r.text();
+        let j = null; try { j = JSON.parse(txt); } catch (e) { /* page HTML */ }
+        if (!j) ko(`Le script ne répond pas comme prévu (statut ${r.status}). Le plus souvent : déploiement avec « Qui a accès » autre que <b>Tout le monde</b>, ou script modifié sans « Nouvelle version » dans « Gérer les déploiements ».`);
+        else if (j.erreur) ko('Le script répond, mais refuse la clé : la clé de Mon Bureau n’est pas celle du script. « Revoir l’installation » › « Script déjà installé ? » : collez la clé de la 3e ligne du script (const CLE = \'…\').');
+        else {
+          const [H, ...rows] = j.lignes || [];
+          ok(`Le script répond et accepte la clé : ${rows.length} ligne${rows.length > 1 ? 's' : ''} dans l’onglet « Réponses ESP »`);
+          if (!rows.length) ko('La feuille ne contient aucune réponse : les formulaires n’arrivent pas jusqu’au script. Vérifiez « Qui a accès : Tout le monde » (et non « Tout le monde disposant d’un compte Google »), puis faites un essai avec « Voir le formulaire ».');
+          const col = Object.fromEntries((H || []).map((h, i) => [X.N(h), i]));
+          if (!('ref' in col) || !('nom' in col)) ko(`Colonnes inattendues : ${api.esc((H || []).join(' | '))}`);
+          const der = rows.slice(-8).reverse();
+          tableau = der.length ? `<table class="list small"><thead><tr><th>Reçu le</th><th>Réf</th><th>Nom</th><th>Présence</th><th>Élève trouvé ?</th></tr></thead><tbody>${der.map(r => { const ref = String(r[col.ref] ?? ''), nom = String(r[col.nom] ?? '');
+            const p = E.eleves.find(x => ref && (x.ident === ref || x.id === ref)) || E.eleves.find(x => nom && X.N(X.nomOf(x)) === X.N(nom));
+            return `<tr><td>${api.esc(String(r[col['recu le']] ?? ''))}</td><td>${api.esc(ref)}</td><td>${api.esc(nom)}</td><td>${api.esc(String(r[col.presence] ?? ''))}</td><td>${ref === 'TEST' ? 'essai' : p ? '✅ ' + api.esc(X.nomOf(p)) : '❌ aucun'}</td></tr>`; }).join('')}</tbody></table>` : '';
+        }
+      } catch (err) { ko(`Impossible de joindre le script (${api.esc(err.message)}). Vérifiez la connexion internet et l’adresse.`); }
+      await api.modal({title: 'Diagnostic — feuille Google Sheets', wide: true, body: `<ul style="list-style:none;padding:0;margin:0;line-height:1.7">${lignes.join('')}</ul>${tableau ? `<p class="small muted" style="margin:10px 0 4px">Dernières lignes de la feuille :</p>${tableau}` : ''}`, actions: [{label: 'Fermer', kind: 'primary', value: true}]});
     });
     api.$('#sGet', el)?.addEventListener('click', async () => {
       try { const r = await X.recupererSheet(E); save(); draw();
