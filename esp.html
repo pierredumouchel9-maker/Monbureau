@@ -90,7 +90,7 @@ function texte() {
 // raison demandée seulement si le pionnier ne pourra pas être présent
 document.querySelectorAll('input[name=presence]').forEach(r => r.addEventListener('change', () => { const non = /^Non/.test((document.querySelector('input[name=presence]:checked') || {}).value || ''); $('#raisonBloc').hidden = !non; if (non) $('#raison').focus(); }));
 const absent = () => /^Non/.test((document.querySelector('input[name=presence]:checked') || {}).value || '');
-const W = /^https:\/\/script\.google(usercontent)?\.com\//.test(g('w')) ? g('w') : '';
+const W = /^https:\/\/script\.google(usercontent)?\.com\//.test(g('w')) || g('w') === 'apercu' ? g('w') : '';   // « apercu » : script pas encore installé
 $('#intro').textContent = W ? 'Merci de compléter ces informations : elles servent uniquement à organiser les cours. Appuyez ensuite sur « Enregistrer mes réponses » : c’est tout.'
   : 'Merci de compléter ces informations : elles servent uniquement à organiser les cours. Rien n’est enregistré sur ce site ; vos réponses partent par mail vers le responsable de l’école lorsque vous appuyez sur « Envoyer ».';
 if (W) { $('#go').textContent = 'Enregistrer mes réponses'; $('#copy').hidden = true; }
@@ -106,6 +106,7 @@ $('#f').onsubmit = e => {
   if (!$('#nom').value.trim() || !document.querySelector('input[name=presence]:checked')) { $('#msg').textContent = 'Indiquez votre nom et si vous serez présent(e).'; return; }
   if (absent() && !$('#raison').value.trim()) { $('#msg').textContent = 'Merci de préciser la raison de votre absence.'; $('#raison').focus(); return; }
   $('#msg').textContent = '';
+  if (W === 'apercu') { $('#msg').textContent = 'Aperçu : le script Google n’est pas encore installé, rien n’a été enregistré. Pour les élèves, ce bouton enregistrera la réponse.'; return; }
   if (W) {
     $('#go').disabled = true; $('#go').textContent = 'Enregistrement…';
     fetch(W, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(donnees())})

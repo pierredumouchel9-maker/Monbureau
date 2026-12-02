@@ -264,7 +264,7 @@ App.esp = (() => {
     if (C.debut) q.set('d', ymd(C.debut)); if (C.fin) q.set('f', ymd(C.fin));
     if (C.salle) q.set('s', title(lieuTxt(C)).replace(/^Salle Du Royaume De/, 'Salle du Royaume de')); if (C.adresse) q.set('a', C.adresse);
     if (E.limite) q.set('l', ymd(E.limite));
-    if (E.lienMode === 'sheet' && E.webApp) q.set('w', E.webApp.trim()); else if (reponseMail(E)) q.set('m', reponseMail(E));
+    if (E.lienMode === 'sheet') q.set('w', (E.webApp || '').trim() || 'apercu'); else if (reponseMail(E)) q.set('m', reponseMail(E));
     q.set('n', nomOf(p)); q.set('r', p.ident || p.id); q.set('q', E.questions ?? 'mrghc');
     return `${formBase()}#${q.toString()}`;
   }
@@ -461,11 +461,21 @@ function doGet(e) {
       head();
       L.forEach((p, i) => {
         if (y < M + 14) { page = doc.addPage([W, H]); y = H - M; head(); }
-        if (i % 2) page.drawRectangle({x: M, y: y - 11.5, width: W - 2 * M, height: 13, color: rgb(.95, .96, .98)});
+        const pr0 = presence(p), xR = M + cols.slice(0, 7).reduce((t, c) => t + c[1], 0), L2 = [''];
+        if (pr0 === 'non') {   // raison de l'absence : sur la même ligne (colonnes Manuel → Transport sans objet), continuée sur une 2e ligne si besoin
+          const larg = W - M - xR - 4;
+          for (const m of T(`Raison : ${p.rep?.raison || 'non précisée'}`).split(' ')) { const t = L2.at(-1) ? `${L2.at(-1)} ${m}` : m; if (R.widthOfTextAtSize(t, 8.5) > larg && L2.at(-1) && L2.length < 2) L2.push(m); else L2[L2.length - 1] = t; }
+        }
+        const hRow = 13 + (L2.length - 1) * 10.5;
+        if (y - hRow < M) { page = doc.addPage([W, H]); y = H - M; head(); }
+        if (i % 2) page.drawRectangle({x: M, y: y - hRow + 1.5, width: W - 2 * M, height: hRow, color: rgb(.95, .96, .98)});
         const pr = presence(p), vals = [i + 1, `${p.civ || ''} ${nomOf(p)}`.trim(), fonction(p), p.asm, tel(p), mail(p), pr === 'oui' ? 'oui' : pr === 'non' ? 'NON' : p.rep ? '?' : '—', abr(p.rep?.manuel), abr(p.rep?.repas), abr(p.rep?.hebergement), abr(p.rep?.transport)];
-        let x = M; cols.forEach(([, w], k) => { page.drawText(fit(vals[k], R, 8.5, w - 4), {x: x + 2, y: y - 8.5, size: 8.5, font: k === 1 || (k === 2 && vals[2]) ? B : R, color: k === 6 && pr === 'non' ? rgb(.75, .1, .1) : rgb(.12, .13, .16)}); x += w; });
-        y -= 13;
-        const extra = [p.rep?.raison && pr === 'non' && `Absence : ${p.rep.raison}`, p.rep?.regime && `Repas : ${p.rep.regime}`, p.rep?.remarques && `Remarques : ${p.rep.remarques}`].filter(Boolean).join(' · ');
+        // absent : la raison s'écrit sur la même ligne, à la place des colonnes Manuel → Transport (sans objet)
+        const nCols = pr === 'non' ? 7 : cols.length;
+        let x = M; cols.slice(0, nCols).forEach(([, w], k) => { page.drawText(fit(vals[k], R, 8.5, w - 4), {x: x + 2, y: y - 8.5, size: 8.5, font: k === 1 || (k === 2 && vals[2]) ? B : R, color: k === 6 && pr === 'non' ? rgb(.75, .1, .1) : rgb(.12, .13, .16)}); x += w; });
+        if (pr === 'non') L2.forEach((t, j) => page.drawText(fit(t, R, 8.5, W - M - xR - 4), {x: xR + 2, y: y - 8.5 - j * 10.5, size: 8.5, font: R, color: rgb(.75, .1, .1)}));
+        y -= hRow;
+        const extra = [p.rep?.regime && `Repas : ${p.rep.regime}`, p.rep?.remarques && `Remarques : ${p.rep.remarques}`].filter(Boolean).join(' · ');
         if (extra) { page.drawText(fit(extra, R, 7.5, W - 2 * M - 30), {x: M + 24, y: y - 7, size: 7.5, font: R, color: rgb(.35, .38, .45)}); y -= 10; }
       });
     }
@@ -763,7 +773,8 @@ App.registerSkill({
       if (E.lienMode === 'perso' && !E.lienPerso) manque.push('adresse de votre formulaire');
       return !manque.length || api.confirm(`Il manque : ${manque.join(', ')}. Produire quand même les invitations ?`); };
     api.$('#sPrev', el)?.addEventListener('click', async () => { const p = avecClasse()[0]; try { api.download('Aperçu - ' + X.lettreNom(E, p), new Blob([await X.lettreBytes(E, p)], {type: 'application/pdf'})); } catch (err) { console.error(err); api.toast('Erreur PDF : ' + err.message, 'error'); } });
-    api.$('#sForm', el)?.addEventListener('click', () => window.open(X.lien(E, avecClasse()[0]), '_blank'));
+    api.$('#sForm', el)?.addEventListener('click', () => { if (E.lienMode === 'sheet' && !E.webApp) api.toast('Aperçu : le script Google n’est pas encore installé (« Installer (une seule fois)… »). Le formulaire s’affiche tel que les élèves le verront, mais rien ne sera enregistré.');
+      window.open(X.lien(E, avecClasse()[0]), '_blank'); });
     const marquer = L => { const d = new Date().toISOString().slice(0, 10); for (const p of L) p.envoye = d; save(); };
     api.$('#sZip', el)?.addEventListener('click', async () => {
       if (!await verifier()) return; const L = avecClasse();
