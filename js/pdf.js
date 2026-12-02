@@ -95,6 +95,7 @@ App.pdf = (() => {
       const c = colorOf(st.color || node.getAttribute?.('color')); if (c) s.color = c;
       const b = colorOf(st.backgroundColor); if (b && node.tagName !== 'P' && node.tagName !== 'DIV') s.bg = b;
       if (st.fontSize) s.size = toPt(st.fontSize);
+      if (node.tagName === 'A' && /^https?:\/\//.test(node.getAttribute('href') || '')) s.href = node.getAttribute('href');
       const cell = st.display === 'inline-block' && st.width;
       if (cell) runs.push({cellStart: true});
       for (const ch of node.childNodes) collect(ch, s, runs);
@@ -185,8 +186,8 @@ App.pdf = (() => {
         for (const part of clean(r.text).split(/( )/)) { if (!part) continue;
           // mot plus long que la ligne (adresse web…) : coupé sur plusieurs lignes
           let rest = part; while (rest.length > 1 && f.widthOfTextAtSize(rest, sz) > width) { let k = rest.length - 1; while (k > 1 && f.widthOfTextAtSize(rest.slice(0, k), sz) > width) k--;
-            push({text: rest.slice(0, k), font: f, w: f.widthOfTextAtSize(rest.slice(0, k), sz), sz, color: r.color, bg: r.bg, ul: r.underline}); rest = rest.slice(k); }
-          push({text: rest, font: f, w: f.widthOfTextAtSize(rest, sz), sz, color: r.color, bg: r.bg, ul: r.underline}); }
+            push({text: rest.slice(0, k), font: f, w: f.widthOfTextAtSize(rest.slice(0, k), sz), sz, color: r.color, bg: r.bg, ul: r.underline, href: r.href}); rest = rest.slice(k); }
+          push({text: rest, font: f, w: f.widthOfTextAtSize(rest, sz), sz, color: r.color, bg: r.bg, ul: r.underline, href: r.href}); }
       }
       for (const l of lines) while (l.length && l.at(-1).text === ' ') l.pop();
       const lhOf = l => Math.max(size, ...l.map(p => p.sz || size)) * LH;
@@ -208,6 +209,9 @@ App.pdf = (() => {
           if (p.bg) page.drawRectangle({x, y: yb - p.sz * .25, width: pw, height: p.sz * 1.18, color: col(p.bg)});
           if (p.img) page.drawImage(p.img, {x, y: yb - p.h * .15, width: p.w, height: p.h});
           else if (p.text && p.text !== ' ') page.drawText(p.text, {x, y: yb, size: p.sz, font: p.font, color: col(p.color)});
+          // lien cliquable (<a href>) : zone active sur le texte
+          if (p.href && p.text) { const {PDFString, PDFName} = window.PDFLib; const a = doc.context.obj({Type: 'Annot', Subtype: 'Link', Rect: [x, yb - p.sz * .25, x + pw, yb + p.sz * .9], Border: [0, 0, 0],
+            A: {Type: 'Action', S: 'URI', URI: PDFString.of(p.href)}}); page.node.addAnnot(doc.context.register(a)); }
           const nextUl = line[k + 1]?.ul;
           if (p.ul && (p.text !== ' ' || nextUl)) page.drawLine({start: {x, y: yb - p.sz * .14}, end: {x: x + pw, y: yb - p.sz * .14}, thickness: Math.max(.5, p.sz * .055), color: col(p.color)});
           x += pw;

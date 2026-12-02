@@ -267,12 +267,14 @@ App.esp = (() => {
   function lien(E, p) {
     if (E.lienMode === 'perso') return (E.lienPerso || '').trim();
     const C = classeOf(E, p) || {}, q = new URLSearchParams();
+    if (E.lienMode === 'sheet') q.set('w', (E.webApp || '').trim() || 'apercu');
+    q.set('r', p.ident || p.id); q.set('n', nomOf(p));
     q.set('e', `École des pionniers ${E.annee || ''}`.trim()); if (C.code) q.set('c', C.code);
     if (C.debut) q.set('d', ymd(C.debut)); if (C.fin) q.set('f', ymd(C.fin));
     if (C.salle) q.set('s', title(lieuTxt(C)).replace(/^Salle Du Royaume De/, 'Salle du Royaume de')); if (C.adresse) q.set('a', C.adresse);
     if (E.limite) q.set('l', ymd(E.limite));
-    if (E.lienMode === 'sheet') q.set('w', (E.webApp || '').trim() || 'apercu'); else if (reponseMail(E)) q.set('m', reponseMail(E));
-    q.set('n', nomOf(p)); q.set('r', p.ident || p.id); q.set('q', E.questions ?? 'mrghc');
+    if (E.lienMode !== 'sheet' && reponseMail(E)) q.set('m', reponseMail(E));
+    q.set('q', E.questions ?? 'mrghc');
     return `${formBase()}#${q.toString()}`;
   }
 
@@ -301,7 +303,8 @@ App.esp = (() => {
     if (exacte) { const sig = X.signature(); src = src.replace('<!--sig-->', sig ? ` <img src="${sig}" style="width:120pt">` : ''); }
     if (!url) src = src.replace(para('esp_qr'), '').replace(para('esp_lien'), '');
     else {
-      if (!exacte) src = src.replace(para('esp_lien'), (m, at, a, b) => `<p${at}>${a}<span style="font-size:8pt;color:#1f4e79">{{esp_lien}}</span>${b}</p>`);
+      if (!exacte) src = src.replace(para('esp_lien'), (m, at, a, b) => `<p${at}>${a}<a href="{{esp_lien}}"><span style="font-size:8pt;color:#1f4e79">{{esp_lien}}</span></a>${b}</p>`);
+      else if (!/href="\{\{esp_lien\}\}"/.test(src)) src = src.replace(/(<span[^>]*>)?\{\{esp_lien\}\}(<\/span>)?/, m => `<a href="{{esp_lien}}">${m}</a>`);   // modèles importés plus tôt
       let qr = ''; try { qr = App.qr.png(url, {module: 6, marge: 2, niveau: 'L'}); } catch (e) { console.warn(e); }
       src = src.replace(para('esp_qr'), qr ? `<p style="text-align:${exacte ? 'left' : 'center'}"><img src="${qr}" style="width:${exacte ? 105 : 100}pt"></p>` : '');
     }
@@ -373,7 +376,7 @@ App.esp = (() => {
       if (/^Les cours auront lieu/i.test(t)) { iLieu = k; html = /<b>[^<]*salle[^<]*<\/b>/i.test(html) ? html.replace(/<b>[^<]*salle[^<]*?(\s*)<\/b>/i, (m, sp) => `<b>{{esp_lieu}}</b>${sp ? ' ' : ''}`) : html.replace(/(dans la\s+)[^:]+/i, '$1{{esp_lieu}} '); }
       else if (iLieu === k - 1 && /\b\d{5}\b/.test(t)) html = '{{esp_adresse_ligne}}';
       if (/^Je te remercie de me confirmer/i.test(t)) { iBox = k; st.push('background-color:#dbe5f1;border:1px solid #000;text-align:justify'); html = html.replace(/(<b>)?[\w.+-]+@[\w-]+\.[\w.]*[\w](\s*)(<\/b>)?/, (m, a, sp) => `<span style="color:#c00000"><b>{{exp_email}}</b></span>${sp ? ' ' : ''}`); }
-      if (/^https?:\/\//.test(t)) { iLien = k; html = '<span style="color:#1f5fbf;text-decoration:underline;font-size:8pt">{{esp_lien}}</span>'; }
+      if (/^https?:\/\//.test(t)) { iLien = k; html = '<a href="{{esp_lien}}"><span style="color:#1f5fbf;text-decoration:underline;font-size:8pt">{{esp_lien}}</span></a>'; }
       if (/^(Ton frère|Ta sœur) dans la foi/i.test(t)) iFoi = k;
       if (iFoi >= 0 && iFoi === k - 1 && t.length < 40) html = `<i>${esc(t)}</i><!--sig-->`;
       if (/^Au CCA\b/i.test(t)) html = html.replace(/Au CCA/, '<u>Au CCA</u>');
@@ -507,8 +510,15 @@ function doGet(e) {
 }
 `;
   // une réponse (objet) rattachée à son élève ; la plus récente l'emporte
+  function trouver(E, r) {
+    const parNom = () => E.eleves.find(x => r.nom && (N(nomOf(x)) === N(r.nom) || N(`${x.nom} ${x.prenom}`) === N(r.nom) || N(`${x.civ} ${nomOf(x)}`) === N(r.nom)));
+    let p = E.eleves.find(x => r.ref && r.ref !== '-' && (x.ident === r.ref || x.id === r.ref));
+    // nom tapé dans le formulaire différent de l'élève du lien (lien d'un autre élève réutilisé) : le nom l'emporte s'il désigne un élève
+    if (p && r.nom && !N(r.nom).includes(N(p.nom))) p = parNom() || p;
+    return p || parNom() || null;
+  }
   function appliquer(E, r, recu) {
-    const p = E.eleves.find(x => r.ref && r.ref !== '-' && (x.ident === r.ref || x.id === r.ref)) || E.eleves.find(x => r.nom && (N(nomOf(x)) === N(r.nom) || N(`${x.nom} ${x.prenom}`) === N(r.nom) || N(`${x.civ} ${nomOf(x)}`) === N(r.nom)));
+    const p = trouver(E, r);
     if (!p) return null;
     const parMoi = /\(réponse saisie par le responsable\)/.test(r.remarques || '');
     p.rep = {...r, remarques: String(r.remarques || '').replace(/\s*\(réponse saisie par le responsable\)/, '').trim(), recu: recu || new Date().toISOString().slice(0, 10)}; delete p.rep.saisi; delete p.rep.connues;
@@ -595,7 +605,7 @@ function doGet(e) {
     return doc.save();
   }
   return {store, MAX, N, isoFr, longDate, court, datesTxt, title, nomOf, soeur, lieuTxt, classeOf, actifs, libC, formateursTxt, tel, mail, asmCanon, splitNom, sameNom, estFormateur,
-    parsePdf, parseXlsx, repartir, situer, aSituer, geoPret, lieuEleve, lieuClasse, lieuSalleAsm, coord, km, kmEleve, centre, QUESTIONS, reponseMail, formBase, lien, values, modele, lettreBytes, lettreNom, importLettre, editLettre, lireReponses, horodatage, presence, fonction, CHOIX, equilibrerFonctions, script, cleWeb, web, recupererSheet, classesPdf, masqueToHtml};
+    parsePdf, parseXlsx, repartir, situer, aSituer, geoPret, lieuEleve, lieuClasse, lieuSalleAsm, coord, km, kmEleve, centre, QUESTIONS, reponseMail, formBase, lien, values, modele, lettreBytes, lettreNom, importLettre, editLettre, lireReponses, trouver, horodatage, presence, fonction, CHOIX, equilibrerFonctions, script, cleWeb, web, recupererSheet, classesPdf, masqueToHtml};
 })();
 
 App.registerSkill({
@@ -721,7 +731,7 @@ App.registerSkill({
             <td>${p.exclu ? `<button class="btn" data-inc>Remettre</button>` : `<select data-cl style="width:auto">${optC(p.classe)}</select>${geo && X.kmEleve(E, p) != null ? ` <span class="small muted" title="À vol d’oiseau, depuis ${X.lieuEleve(p).src === 'domicile' ? 'son domicile' : 'la salle de son assemblée'}">≈ ${kmTxt(X.kmEleve(E, p))}</span>` : ''}${p.fixe ? ' <span title="Placé à la main : la répartition automatique ne le déplace pas. Cliquez pour libérer." data-unfix style="cursor:pointer">📌</span>' : ''}`}</td>
             <td class="small">${api.esc(X.tel(p))}${X.mail(p) ? `<div class="muted">${api.esc(X.mail(p))}</div>` : ''}</td>
             <td title="${api.esc(repTip(p))}">${pres(p)}${p.rep?.remarques || p.rep?.regime || p.rep?.raison ? ' 💬' : ''}${X.presence(p) === 'non' && p.rep?.raison ? `<div class="small muted">${api.esc(p.rep.raison)}</div>` : ''}</td>
-            <td style="white-space:nowrap"><button class="btn ghost" data-mod title="Modifier ses informations (nom, assemblée, portable…)">✏️</button> ${p.exclu ? '' : `<button class="btn" data-lp ${X.classeOf(E, p) ? '' : 'disabled'}>Invitation PDF</button> <button class="btn ghost" data-rep title="Répondre à sa place (ou voir et corriger sa réponse)">✎ Répondre</button> <button class="btn ghost" data-ex title="Retirer de la liste (ne suit pas l’école)">✕</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucun élève.</td></tr>'}</tbody></table></div></div>
+            <td style="white-space:nowrap"><button class="btn ghost" data-mod title="Modifier ses informations (nom, assemblée, portable…)">✏️</button> ${p.exclu ? '' : `<button class="btn" data-lp ${X.classeOf(E, p) ? '' : 'disabled'}>Invitation PDF</button> <button class="btn ghost" data-lien title="Ouvrir son formulaire (lien personnel, copié aussi dans le presse-papiers)" ${X.classeOf(E, p) ? '' : 'disabled'}>🔗</button> <button class="btn ghost" data-rep title="Répondre à sa place (ou voir et corriger sa réponse)">✎ Répondre</button> <button class="btn ghost" data-ex title="Retirer de la liste (ne suit pas l’école)">✕</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucun élève.</td></tr>'}</tbody></table></div></div>
 
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;align-items:start">
         <div class="card stack"><strong>Invitation</strong>
@@ -793,6 +803,7 @@ App.registerSkill({
       tr.querySelector('[data-lp]')?.addEventListener('click', async () => { try { api.download(X.lettreNom(E, p), new Blob([await X.lettreBytes(E, p)], {type: 'application/pdf'})); } catch (err) { console.error(err); api.toast('Erreur PDF : ' + err.message, 'error'); } });
       tr.querySelector('[data-rep]')?.addEventListener('click', () => saisirRep(p));
       tr.querySelector('[data-mod]')?.addEventListener('click', () => modifier(p));
+      tr.querySelector('[data-lien]')?.addEventListener('click', () => { const l = X.lien(E, p); navigator.clipboard?.writeText(l).catch(() => {}); window.open(l, '_blank'); });
     });
     // Corriger les informations d'un élève importé
     const modifier = async p => {
@@ -922,7 +933,7 @@ App.registerSkill({
           if (!('ref' in col) || !('nom' in col)) ko(`Colonnes inattendues : ${api.esc((H || []).join(' | '))}`);
           const der = rows.slice(-8).reverse();
           tableau = der.length ? `<table class="list small"><thead><tr><th>Reçu le</th><th>Réf</th><th>Nom</th><th>Présence</th><th>Élève trouvé ?</th></tr></thead><tbody>${der.map(r => { const ref = String(r[col.ref] ?? ''), nom = String(r[col.nom] ?? '');
-            const p = E.eleves.find(x => ref && (x.ident === ref || x.id === ref)) || E.eleves.find(x => nom && X.N(X.nomOf(x)) === X.N(nom));
+            const p = X.trouver(E, {ref, nom});
             return `<tr><td>${api.esc(String(r[col['recu le']] ?? ''))}</td><td>${api.esc(ref)}</td><td>${api.esc(nom)}</td><td>${api.esc(String(r[col.presence] ?? ''))}</td><td>${ref === 'TEST' ? 'essai' : p ? '✅ ' + api.esc(X.nomOf(p)) : '❌ aucun'}</td></tr>`; }).join('')}</tbody></table>` : '';
         }
       } catch (err) { ko(`Impossible de joindre le script (${api.esc(err.message)}). Vérifiez la connexion internet et l’adresse.`); }
@@ -945,7 +956,9 @@ App.registerSkill({
       return !manque.length || api.confirm(`Il manque : ${manque.join(', ')}. Produire quand même les invitations ?`); };
     api.$('#sPrev', el)?.addEventListener('click', async () => { const p = avecClasse()[0]; try { api.download('Aperçu - ' + X.lettreNom(E, p), new Blob([await X.lettreBytes(E, p)], {type: 'application/pdf'})); } catch (err) { console.error(err); api.toast('Erreur PDF : ' + err.message, 'error'); } });
     api.$('#sForm', el)?.addEventListener('click', () => { if (E.lienMode === 'sheet' && !E.webApp) api.toast('Aperçu : le script Google n’est pas encore installé (« Installer (une seule fois)… »). Le formulaire s’affiche tel que les élèves le verront, mais rien ne sera enregistré.');
-      window.open(X.lien(E, avecClasse()[0]), '_blank'); });
+      // aperçu général : ni nom ni référence d'élève (les réponses envoyées depuis l'aperçu ne sont rattachées à personne)
+      const ex = avecClasse()[0]; window.open(X.lien(E, {...ex, id: 'TEST', ident: 'TEST', prenom: '', nom: ''}), '_blank');
+      api.toast('Aperçu général du formulaire : une réponse envoyée d’ici n’est rattachée à aucun élève. Pour essayer avec un élève, utilisez 🔗 sur sa ligne.'); });
     const marquer = L => { const d = new Date().toISOString().slice(0, 10); for (const p of L) p.envoye = d; save(); };
     api.$('#sZip', el)?.addEventListener('click', async () => {
       if (!await verifier()) return; const L = avecClasse();
