@@ -15,6 +15,14 @@ App.emr = (() => {
   const store = () => api.moduleData('emr', {ecoles: []});
   const PUBLIC = {anciens: 'École des anciens', assistants: 'École des assistants'};
   const N = s => api.norm(String(s || '')).replace(/[«»"“”'’.:,!?]/g, ' ').replace(/\s+/g, ' ').trim();
+  // une session peut se tenir sur deux dates (même programme, mêmes formateurs)
+  const datesOf = S => [S?.date, S?.date2].filter(Boolean).sort();
+  function datesTxt(S, art = 'le') {
+    const L = datesOf(S); if (!L.length) return ''; if (L.length === 1) return `${art} ${longDate(L[0])}`;
+    const [a, b] = L.map(d => new Date(d + 'T12:00')), wd = d => d.toLocaleDateString('fr-FR', {weekday: 'long'}), mo = d => d.toLocaleDateString('fr-FR', {month: 'long'}), j = d => d.getDate() === 1 ? '1er' : d.getDate();
+    if (wd(a) === wd(b) && a.getFullYear() === b.getFullYear()) return a.getMonth() === b.getMonth() ? `les ${wd(a)}s ${j(a)} et ${j(b)} ${mo(b)} ${b.getFullYear()}` : `les ${wd(a)}s ${j(a)} ${mo(a)} et ${j(b)} ${mo(b)} ${b.getFullYear()}`;
+    return `${art} ${longDate(L[0])} et ${art} ${longDate(L[1])}`;
+  }
   const longDate = iso => { if (!iso) return ''; const t = new Date(iso + 'T12:00').toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}); return t; };
   const hFmt = h => { const m = /(\d{1,2})\s*[.:h]\s*(\d{2})/.exec(String(h || '')); return m ? `${+m[1]}h${m[2]}` : String(h || ''); };
   const toMin = hm => { const m = /(\d{1,2})\s*[h:.]\s*(\d{0,2})/.exec(String(hm || '')); return m ? +m[1] * 60 + (+m[2] || 0) : null; };
@@ -73,14 +81,14 @@ App.emr = (() => {
       return row; });
     xmlS = xmlS.replace(runRe('Name'), run => put(run, 'Name', names[k++]));
     xmlS = xmlS.replace(runRe('Class location'), run => put(run, 'Class location', [E.salle, E.adresse].filter(Boolean).join(' — ')));
-    xmlS = xmlS.replace(runRe('Class date'), run => put(run, 'Class date', longDate(S.date)));
+    xmlS = xmlS.replace(runRe('Class date'), run => put(run, 'Class date', datesOf(S).map(longDate).join(' et ')));
     const entries = [];
     for (const name of z.names) entries.push({name, bytes: name === 'word/document.xml' ? new TextEncoder().encode(xmlS) : await z.bytes(name)});
     return App.files.zip(entries);
   }
 
   /* ---------- Formateurs, parties communes, répétitions ---------- */
-  const sessions = E => (E.sessions || []).slice().sort((a, b) => (a.date || '9').localeCompare(b.date || '9') || a.pub.localeCompare(b.pub));
+  const sessions = E => (E.sessions || []).slice().sort((a, b) => (datesOf(a)[0] || '9').localeCompare(datesOf(b)[0] || '9') || a.pub.localeCompare(b.pub));
   const sujets = S => (S.parts || []).filter(p => p.type === 'sujet');
   // partie de l'autre session qui porte le même titre (parties communes)
   // même titre (guillemets, ponctuation et majuscules ignorés) ; le titre de l'exposé départage s'il y a plusieurs candidats
@@ -135,14 +143,15 @@ App.emr = (() => {
   const modele = E => E.lettre || NEUTRE;
   // « Renforcez votre amour pour Jésus » (titre d'exposé + partie) ; une partie commune présentée aux deux sessions = une seule ligne
   const sujetTxt = p => !p.groupe ? `« ${p.titre} »` : /[\p{L}]$/u.test(p.groupe.replace(/[\s\u00a0]+$/, '')) ? `« ${p.groupe} ${p.titre.replace(/^(Vos|Votre|Nos|Notre|Les|Le|La|L’|L'|Des|Ses|Son|Sa|Leurs?|Tes|Ton|Ta|Mes|Mon|Ma|Un|Une|Ceux|Celles?)\b/, w => w.toLowerCase())} »` : `${p.groupe} — « ${p.titre} »`;
-  const quand = (S, p) => `${S.pub === 'anciens' ? 'école des anciens' : 'école des assistants'}${S.date ? ' du ' + longDate(S.date) : ''} à ${hFmt(p.heure)}`;
+  const quand = (S, p) => { const L = datesOf(S); return `${S.pub === 'anciens' ? 'école des anciens' : 'école des assistants'}${L.length === 1 ? ' du ' + longDate(L[0]) : L.length ? ' ' + datesTxt(S) : ''} à ${hFmt(p.heure)}`; };
   const lignes = f => { const out = []; for (const {S, p} of f.parts) { const k = N(p.groupe + ' ' + p.titre), o = out.find(x => x.k === k); if (o) o.q.push(quand(S, p)); else out.push({k, p, q: [quand(S, p)]}); }
     return out.map(x => `${sujetTxt(x.p)} (${x.p.duree} min)${partsOf(x.p).length ? ', avec ' + partsTxt(x.p) : ''} — ${x.q.join(' et ')}`); };
   function values(E, f) {
-    const SS = sessions(E), d = pub => SS.find(s => s.pub === pub)?.date;
+    const SS = sessions(E), d = pub => SS.find(s => s.pub === pub);
+    const dd = S => { const L = datesOf(S); return L.length > 1 ? datesTxt(S) : L.length ? longDate(L[0]) : ''; };
     return {emr_annee: E.annee || '', emr_salle: E.salle || '', emr_lieu: !E.salle ? '' : /salle/i.test(E.salle) ? E.salle.replace(/^Salle/, 'salle') : `salle du Royaume de ${E.salle}`, emr_adresse: E.adresse || '',
-      emr_dates: SS.filter(s => s.date).map(s => `${longDate(s.date)} (${s.pub === 'anciens' ? 'anciens' : 'assistants'})`).join(' et '),
-      emr_date_anciens: longDate(d('anciens')), emr_date_assistants: longDate(d('assistants')),
+      emr_dates: SS.filter(s => datesOf(s).length).map(s => `${dd(s)} (${s.pub === 'anciens' ? 'anciens' : 'assistants'})`).join(' ; '),
+      emr_date_anciens: dd(d('anciens')), emr_date_assistants: dd(d('assistants')),
       emr_parties: f ? lignes(f).join('\n') : '', emr_repet_date: longDate(E.repetDate),
       emr_repet_heure: f ? (E.repet || {})[f.key] || '' : '', emr_zoom: E.zoom || '', emr_code: E.code || ''};
   }
@@ -183,7 +192,7 @@ App.emr = (() => {
     try { E.lettre = await App.files.docxToHtml(file); api.save(); api.toast('Lettre importée : placez les champs (formateur, parties, répétition…) avec « Modifier la lettre »'); return true; }
     catch (e) { api.toast('Lecture impossible : ' + e.message, 'error'); return false; }
   }
-  return {syncCommunes, partsOf, partsTxt, partsCourt, repetMin, store, PUBLIC, parseDocx, filledDocx, sessions, sujets, commune, formateurs, planRepet, values, lettreBytes, lettreNom, editLettre, importLettre, nomOf, keyOf, isMe, isA, moi, hFmt, longDate, N};
+  return {datesOf, datesTxt, syncCommunes, partsOf, partsTxt, partsCourt, repetMin, store, PUBLIC, parseDocx, filledDocx, sessions, sujets, commune, formateurs, planRepet, values, lettreBytes, lettreNom, editLettre, importLettre, nomOf, keyOf, isMe, isA, moi, hFmt, longDate, N};
 })();
 
 App.registerSkill({
@@ -244,6 +253,7 @@ App.registerSkill({
           <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" data-reimp>Réimporter le programme…</button><button class="btn primary" data-docx>Programme complété (Word)</button><button class="btn ghost" data-sdel title="Retirer cette session">🗑</button></div></div>
         <div class="row" style="gap:10px;flex-wrap:wrap;align-items:end">
           <label class="field" style="margin:0"><span>Date de la session</span><input type="date" data-sf="date" value="${S.date || ''}"></label>
+          <label class="field" style="margin:0" title="Même programme et mêmes formateurs, une seconde fois"><span>2e date (facultatif)</span><input type="date" data-sf="date2" value="${S.date2 || ''}"></label>
           <label class="field" style="margin:0;flex:1;min-width:240px"><span>Formateur A envoyé par la filiale (s’il y en a un)</span><input type="text" data-sf="formateurA" value="${api.esc(S.formateurA || '')}" placeholder="Prénom NOM — laisser vide sinon"></label>
           <button class="btn" data-auto title="Remplit les codes A/RC* et RC/An# selon qu’un formateur A a été envoyé ou non">Appliquer les codes A / RC</button></div>
         <div class="table-wrap"><table class="list"><thead><tr><th>Heure</th><th>N°</th><th>Sujet</th><th style="text-align:right">Durée</th><th>Code</th><th>Formateur</th></tr></thead><tbody>
@@ -261,7 +271,7 @@ App.registerSkill({
         <select id="eSel" style="width:auto;font-weight:600">${D.ecoles.map(e => `<option value="${e.id}" ${e.id === E.id ? 'selected' : ''}>${api.esc(libE(e))}</option>`).join('')}</select>
         <button class="btn" id="eNew">+ Nouvelle école</button><button class="btn" id="eImp">Importer un programme (Word)…</button>
         <span style="flex:1"></span><button class="btn primary" id="eLet">Lettres aux formateurs (ZIP)</button></div>
-      ${App.attrib.bandeau(SS.map(x => x.date).filter(Boolean).sort()[0], E, api)}
+      ${App.attrib.bandeau(SS.flatMap(x => [x.date, x.date2]).filter(Boolean).sort()[0], E, api)}
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;align-items:start;margin-bottom:14px">
         <div class="card stack"><strong>${api.esc(libE(E))}</strong>
           ${twin ? `<div class="notice small" style="margin:0">Une autre école ${api.esc(E.annee || '')} existe (${api.esc(libE(twin))}). Les parties communes sont déjà reliées entre les deux ; regroupez-les pour tout gérer sur une seule page (formateurs, lettres et répétitions communes). <button class="btn" id="eMerge" style="margin-left:6px">Regrouper les deux écoles</button></div>` : ''}
