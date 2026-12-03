@@ -5,7 +5,7 @@
 'use strict';
 
 const App = (() => {
-  const VERSION = '0.50.1';
+  const VERSION = '0.50.2';
   const ITERATIONS = 600000;
   const enc = new TextEncoder();
   const dec = new TextDecoder();
@@ -138,16 +138,20 @@ const App = (() => {
   /* ---------- Verrouillage ---------- */
   let lastActivity = Date.now(), hiddenAt = null, lockTimer = null;
   const HIDE_GRACE_MS = 30000; // délai de grâce en arrière-plan (sélecteur de fichier, appel…)
+  let absenceAutorisee = 0;   // jusqu'à cette heure, quitter l'application ne la verrouille pas (mail en cours dans la messagerie web)
+  const autoriserAbsence = min => { absenceAutorisee = min ? Date.now() + min * 60000 : 0; touch(); };
 
   function touch() { lastActivity = Date.now(); }
   function checkIdle() {
     if (!key) return;
     const min = data?.settings?.autoLockMin || 5;
+    if (Date.now() < absenceAutorisee) return;
     if (Date.now() - lastActivity > min * 60000) lock('Verrouillée après inactivité.');
   }
   function onVisibility() {
     if (!key) return;
     if (document.hidden) hiddenAt = Date.now();
+    else if (Date.now() < absenceAutorisee) { hiddenAt = null; touch(); }
     else {
       if (data?.settings?.lockOnHide && hiddenAt && Date.now() - hiddenAt > HIDE_GRACE_MS) lock('Verrouillée pendant votre absence.');
       hiddenAt = null; checkIdle();
@@ -390,7 +394,7 @@ const App = (() => {
   /* ---------- API offerte aux skills ---------- */
   const api = {
     get data() { return data; },
-    save, flush, moduleData, toast, modal, confirm: confirmBox, askPassword, download, pickFile,
+    save, flush, moduleData, toast, modal, confirm: confirmBox, askPassword, download, pickFile, autoriserAbsence,
     esc, uid, norm, $, $$, dateLongue, dateCourte,
     navigate: h => { location.hash = h; },
     refreshNav: () => renderNav(),

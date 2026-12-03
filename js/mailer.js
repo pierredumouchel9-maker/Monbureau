@@ -48,16 +48,17 @@ App.mailer = (() => {
       setTimeout(() => location.href = `mailto:${(m.to || []).map(encodeURIComponent).join(',')}?${q}`, 600);
       return 'mailto';
     }
+    api.autoriserAbsence(20);   // 20 minutes pour écrire le mail dans la messagerie sans que l'application se verrouille
     window.open(reglage().url, '_blank', 'noopener');
     pj.forEach(f => api.download(f.fileName, f.blob));
     const copie = async (t, lib) => { try { await navigator.clipboard.writeText(t); api.toast(`${lib} copié${/s$/.test(lib) ? 's' : ''} : collez dans le nouveau message`); } catch (e) { api.toast('Copie impossible : sélectionnez le texte à la main.', 'error'); } };
     const ligne = (lib, id, val, rows) => val ? `<div class="stack" style="gap:4px"><div class="row" style="justify-content:space-between"><strong class="small">${lib}</strong><button class="btn" data-cp="${id}">Copier</button></div>
       ${rows ? `<textarea id="${id}" rows="${rows}" readonly style="width:100%">${api.esc(val)}</textarea>` : `<input id="${id}" readonly value="${api.esc(val)}" style="width:100%">`}</div>` : '';
     setTimeout(() => api.modal({title: 'Envoyer avec ma messagerie sécurisée', wide: true, body: `<div class="stack">
-      <p class="small muted" style="margin:0">Votre messagerie s’ouvre dans un nouvel onglet (sinon : <a href="${api.esc(reglage().url)}" target="_blank" rel="noopener">${api.esc(reglage().url)}</a>) (connectez-vous si elle le demande), créez un nouveau message, puis copiez et collez chaque élément.${pj.length ? ` ${pj.length > 1 ? 'Les pièces jointes ont été téléchargées' : 'La pièce jointe a été téléchargée'} (${pj.map(f => api.esc(f.fileName)).join(', ')}) : joignez-${pj.length > 1 ? 'les' : 'la'} depuis vos téléchargements.` : ''}</p>
+      <p class="small muted" style="margin:0">Votre messagerie s’ouvre dans un nouvel onglet (sinon : <a href="${api.esc(reglage().url)}" target="_blank" rel="noopener">${api.esc(reglage().url)}</a>) (connectez-vous si elle le demande), créez un nouveau message, puis copiez et collez chaque élément. Mon Bureau ne se verrouille pas pendant 20 minutes, le temps d’écrire le mail ; cliquez sur « Terminé » une fois le mail envoyé.${pj.length ? ` ${pj.length > 1 ? 'Les pièces jointes ont été téléchargées' : 'La pièce jointe a été téléchargée'} (${pj.map(f => api.esc(f.fileName)).join(', ')}) : joignez-${pj.length > 1 ? 'les' : 'la'} depuis vos téléchargements.` : ''}</p>
       ${ligne('À', 'wTo', (m.to || []).join(', '))}${ligne('Copie cachée (Cci)', 'wBcc', (m.bcc || []).join(', '))}${ligne('Objet', 'wSubj', m.subj)}${ligne('Message', 'wBody', m.body, 8)}</div>`,
       onMount: b => api.$$('[data-cp]', b).forEach(x => x.addEventListener('click', () => { const id = x.dataset.cp; copie(api.$('#' + id, b).value, {wTo: 'Destinataires', wBcc: 'Destinataires', wSubj: 'Objet', wBody: 'Message'}[id]); })),
-      actions: [{label: 'Terminé', kind: 'primary', value: null}]}), 300);
+      actions: [{label: 'Terminé', kind: 'primary', value: null}]}).then(() => api.autoriserAbsence(0)), 300);
     return 'webmail';
   }
   return {open, envoyer, webmail, libelle};
