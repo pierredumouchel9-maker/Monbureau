@@ -548,6 +548,7 @@ App.registerSkill({
       let d0 = r.jour ? D(r.jour) : null;
       if (!d0) { const t = api.norm(`${r.libelle} ${r.note}`), m = /(\d{1,2})\s*(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)/.exec(t) || /(\d{1,2})\/(\d{1,2})/.exec(t);
         if (m) { const mo = isNaN(m[2]) ? MOISN[m[2]] : +m[2] - 1; for (let k = 0; k <= 5; k++) { const c = add(w.s, k); if (c.getDate() === +m[1] && c.getMonth() === mo) d0 = c; } } }
+      if (!d0 && r.type === 'memorial') { for (const y of new Set([w.s.getFullYear(), w.e.getFullYear()])) { const m = memorialDe(y); if (m && D(m) >= add(w.s, -1) && D(m) <= w.e) d0 = D(m); } }   // date annoncée du Mémorial (un lundi peut précéder le mardi de la semaine)
       if (!d0) d0 = r.type === 'ar' ? add(w.s, 3) : r.type === 'ac' ? add(w.s, 5) : isEMR(r) ? add(w.s, 4) : w.s;
       return Array.from({length: r.type === 'ar' ? 3 : 1}, (_, k) => add(d0, k));
     }
@@ -576,7 +577,7 @@ App.registerSkill({
         for (let k = k0; k <= k1; k++) byDay[iso(add(w.s, k))] = {r, key: A.id + ':' + i}; });
       const label = r => { const t = isV(r.type) && r.asm ? r.asm : String(r.libelle || '').split(/\s[*(]|\s-\s|\s\d+\s*min/)[0]; return t.trim(); };
       // Mémorial à sa date, même sans ligne dans l'itinéraire
-      { const dm = memorialDe(Y); if (dm && !dayRed[dm]) { dayRed[dm] = true; if (!dayEv[dm]) dayEv[dm] = {type: 'memorial', libelle: 'MÉMORIAL'}; } }
+      { const dm = memorialDe(Y); if (dm) { dayRed[dm] = true; if (!dayEv[dm] && !byDay[dm]) dayEv[dm] = {type: 'memorial', libelle: 'MÉMORIAL'}; } }
       // vacances scolaires (zones A, B, C) : site de l'Éducation nationale, sinon les périodes déjà gardées
       try { await fetchVacances(Y - 1); await fetchVacances(Y); } catch (e) { console.warn('Vacances scolaires hors connexion', e); }
       const VAC = Object.values(store().vacCache || {}).map(p => ({zone: p.zone, s: D(p.s), e: D(p.e)})).filter(p => p.s.getFullYear() <= Y && p.e.getFullYear() >= Y);
