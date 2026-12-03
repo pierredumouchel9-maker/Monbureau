@@ -24,6 +24,7 @@ App.attrib = {
   // pour l'accueil : envois à faire dans les 8 jours ou en retard
   alerts() { const out = [], M = App.api.data.modules || {};
     for (const R of M.reunionpp?.reunions || []) { const e = this.etat(R.date, R.lettresEnvoyees); if (e?.visible) out.push({quoi: 'réunion des pionniers', ...e}); }
+    for (const A of M.ac?.assemblees || []) { const e = this.etat(A.date, A.lettresEnvoyees); if (e?.visible) out.push({quoi: `assemblée de circonscription (AC-${A.type || 'RC'})`, ...e}); }
     for (const E of M.emr?.ecoles || []) { const d = (E.sessions || []).map(x => x.date).filter(Boolean).sort()[0], e = this.etat(d, E.lettresEnvoyees); if (e?.visible) out.push({quoi: 'EMR', ...e}); }
     return out; },
   // bandeau dans le module, avec la case « Lettres envoyées »
@@ -144,10 +145,10 @@ App.reunionPP = (() => {
       if (/^Le\s+\{\{date_jour/.test(t)) return out.push('<p style="text-align:right;margin-right:40pt">Le {{date_jour_complet}}</p>');
       if (/^Objet\s*:/i.test(t)) return out.push(`<p style="${P.objet}">${t}</p>`);
       if (/^(À\s*:\s*)?(F\.|Frère)\s*\{\{prenom\}\}/.test(t)) return out.push('<p><b>Frère {{prenom}} {{nom}}</b></p>');
-      if (t === '{{rp_date}}') return out.push('<p><b>{{rp_date}}</b></p>');
-      if (t === '{{rp_theme}}') return out.push('<p style="text-align:center"><b>{{rp_theme}}</b></p>');
-      if (t === '{{rp_discours}}') return out.push('<p><b>{{rp_discours}}</b></p>');
-      if (t === '{{rp_partie}}') return out.push(`<p${P.partie ? ` style="${P.partie}"` : ''}><b>{{rp_partie}}</b></p>`);
+      if (/^\{\{(rp|ac)_date\}\}$/.test(t)) return out.push(`<p><b>${t}</b></p>`);
+      if (/^\{\{(rp|ac)_theme\}\}$/.test(t)) return out.push(`<p style="text-align:center"><b>${t}</b></p>`);
+      if (/^\{\{(rp_discours|ac_discours|ac_expose)\}\}$/.test(t)) return out.push(`<p><b>${t}</b></p>`);
+      if (/^\{\{(rp|ac)_partie\}\}$/.test(t)) return out.push(`<p${P.partie ? ` style="${P.partie}"` : ''}><b>${t}</b></p>`);
       if (/^Préparation personnelle\s*:/i.test(t)) return out.push(`<p><b>Préparation personnelle :</b>${h.replace(/^(<[^>]+>)*Préparation personnelle\s*:(<\/[^>]+>)*/i, '')}</p>`);
       if (/^Une répétition est prévue/i.test(t)) return out.push(`<p><b>Une répétition</b> est prévue : <b>${t.replace(/^Une répétition est prévue\s*:?\s*/i, '')}</b></p>`);
       if (/^Je te remercie de me confirmer/i.test(t)) return out.push(`<p style="${P.box}">${t}</p>`);
@@ -448,15 +449,15 @@ App.reunionPP = (() => {
   }
 
   /* ---------- Éditeur de lettre ---------- */
-  async function editLettre(R, k, redraw) {
+  async function editLettre(R, k, redraw, o = {}) {
     const chips = h => h.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (m, f) => `<span data-champ="${f}" contenteditable="false" style="background:#e7f0fd;color:#1d4f91;border-radius:4px;padding:0 4px">${api.esc(App.fields.label(f))}</span>`);
     const unchips = el => { const c = el.cloneNode(true); for (const x of c.querySelectorAll('[data-champ]')) x.replaceWith(`{{${x.dataset.champ}}}`); return c.innerHTML; };
-    const flds = ['reunionpp', 'personne', 'expediteur', 'dates'].flatMap(g => (App.fields.groups.find(x => x.id === g)?.fields || []).filter(f => g !== 'personne' || ['prenom', 'nom', 'assemblee'].includes(f.key)));
-    const r = await api.modal({title: LETTRES[k], wide: true, body: `<div class="stack">
+    const flds = [o.groupe || 'reunionpp', 'personne', 'expediteur', 'dates'].flatMap(g => (App.fields.groups.find(x => x.id === g)?.fields || []).filter(f => g !== 'personne' || ['prenom', 'nom', 'assemblee'].includes(f.key)));
+    const r = await api.modal({title: o.titre || LETTRES[k], wide: true, body: `<div class="stack">
       <div class="row small"><button class="btn" data-cmd="bold"><b>G</b></button><button class="btn" data-cmd="italic"><i>I</i></button><button class="btn" data-cmd="underline"><u>S</u></button>
         <button class="btn" data-cmd="justifyLeft">⟸</button><button class="btn" data-cmd="justifyCenter">≡</button><button class="btn" data-cmd="justifyRight">⟹</button><button class="btn" data-uni title="Remet le texte sélectionné dans la police et la taille de la lettre">Aa ✕ Uniformiser</button>
         <select id="lF" style="width:auto"><option value="">+ Insérer un champ…</option>${flds.map(f => `<option value="${f.key}">${api.esc(f.label)}</option>`).join('')}</select></div>
-      <div id="lEd" contenteditable="true" style="border:1px solid var(--line);border-radius:8px;padding:18px 22px;min-height:380px;max-height:60vh;overflow:auto;background:#fff;color:#111;font-family:Helvetica,Arial,sans-serif;font-size:14px;line-height:1.45">${chips(modele(R, k))}</div>
+      <div id="lEd" contenteditable="true" style="border:1px solid var(--line);border-radius:8px;padding:18px 22px;min-height:380px;max-height:60vh;overflow:auto;background:#fff;color:#111;font-family:Helvetica,Arial,sans-serif;font-size:14px;line-height:1.45">${chips(o.modele ?? modele(R, k))}</div>
       <p class="small muted" style="margin:0">Les étiquettes bleues sont remplacées automatiquement (date, thème, orateur, répétition…). ${R.lettres?.[k] ? '' : 'Modèle neutre : importez votre classeur ou votre lettre Word pour retrouver votre texte.'}</p></div>`,
       actions: [{label: 'Annuler', value: null}, ...(R.lettres?.[k] ? [{label: 'Modèle neutre', value: 'reset'}] : []), {label: 'Enregistrer', kind: 'primary', onClick: b => unchips(api.$('#lEd', b))}],
       onMount: b => {
