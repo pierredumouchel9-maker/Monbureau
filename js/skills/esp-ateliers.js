@@ -281,22 +281,31 @@ App.espAteliers = (() => {
     const cols = [['Devoir', 120], ['Durée', 70], ['Cadre', 0], ['N°1', 105], ['N°2', 105], ['N°3', 95], ['N°4', 95]];
     cols[2][1] = W - 2 * M - cols.reduce((t, c) => t + c[1], 0);
     let page, y;
-    const nouvelle = () => { page = doc.addPage([W, Hh]); y = Hh - M; page.drawText(T(`École pour le service de pionnier ${E.annee || ''} — Classe ${X().libC(C)} — Ateliers (feuille des formateurs)`), {x: M, y: y - 13, size: 13, font: B, color: rgb(.12, .25, .4)}); y -= 24; };
-    nouvelle();
-    for (const at of [...new Set(prog(E).map(d => d.at))].sort((a, b) => a - b)) {
-      const ds = prog(E).filter(d => d.at === at), date = dateAt(C, ds[0].jour), fi = formIdx(E, C, at), f = (C.formateurs || [])[fi] || '';
-      if (y < M + 80) nouvelle();
-      page.drawRectangle({x: M, y: y - 16, width: W - 2 * M, height: 17, color: fi === 1 ? rgb(.99, .88, .74) : fi === 0 ? rgb(.82, .9, .98) : rgb(.9, .92, .95)});
-      page.drawText(T(`Atelier ${at} — ${date ? X().longDate(date) : ds[0].jour} — ${lecCourt(ds[0].lecon)}${f ? ' — formateur : ' + f.replace(/\s*\([^)]*\)\s*$/, '') : ''}`).slice(0, 170), {x: M + 4, y: y - 12, size: 9.5, font: B}); y -= 21;
-      let x = M; for (const [h, w] of cols) { page.drawText(h, {x: x + 2, y: y - 8, size: 8, font: B}); x += w; } y -= 12;
-      ds.forEach((d, i) => {
-        const o = (A.a[d.id] || []).slice(0, d.n).map(el), vals = [d.devoir, d.duree, d.cadre, ...[0, 1, 2, 3].map(k => o[k] ? X().nomOf(o[k]) : '')];
-        const L = vals.map((v, k) => wrap(v, k === 0 ? B : R, 8, cols[k][1] - 5).slice(0, 5)), h = Math.max(...L.map(l => l.length)) * 10 + 3;
-        if (y - h < M) { nouvelle(); }
-        page.drawRectangle({x: M, y: y - h + 1, width: W - 2 * M, height: h, color: fi === 1 ? (i % 2 ? rgb(.99, .93, .85) : rgb(1, .97, .93)) : fi === 0 ? (i % 2 ? rgb(.9, .94, .99) : rgb(.95, .97, 1)) : (i % 2 ? rgb(.95, .96, .98) : rgb(1, 1, 1))});
-        let x2 = M; L.forEach((ls, k) => { ls.forEach((l, j) => page.drawText(l, {x: x2 + 2, y: y - 8 - j * 10, size: 8, font: k === 0 ? B : R})); x2 += cols[k][1]; }); y -= h;
-      });
-      y -= 10;
+    // une page par formateur : ses ateliers, texte réduit s'il le faut pour tout faire tenir
+    const lesAts = [...new Set(prog(E).map(d => d.at))].sort((a, b) => a - b), groupes = [];
+    for (const at of lesAts) { const fi = formIdx(E, C, at), g = groupes.find(g => g.fi === fi) || (groupes.push({fi, ats: []}), groupes.at(-1)); g.ats.push(at); }
+    groupes.sort((a, b) => (a.fi ?? 9) - (b.fi ?? 9));
+    for (const g of groupes) {
+      const f = String((C.formateurs || [])[g.fi] || '').replace(/\s*\([^)]*\)\s*$/, ''), lettreF = g.fi === 0 ? 'A' : g.fi === 1 ? 'B' : '';
+      const fond = g.fi === 1 ? [rgb(.99, .88, .74), rgb(.99, .93, .85), rgb(1, .97, .93)] : g.fi === 0 ? [rgb(.82, .9, .98), rgb(.9, .94, .99), rgb(.95, .97, 1)] : [rgb(.9, .92, .95), rgb(.95, .96, .98), rgb(1, 1, 1)];
+      const plan = sz => { let h = 30; const at = g.ats.map(n => { const ds = prog(E).filter(d => d.at === n); h += (sz + 9) + (sz + 4) + 8;
+        const rows = ds.map(d => { const o = (A.a[d.id] || []).slice(0, d.n).map(el), vals = [d.devoir, d.duree, d.cadre, ...[0, 1, 2, 3].map(k => o[k] ? X().nomOf(o[k]) : '')];
+          const L = vals.map((v, k) => wrap(v, k === 0 ? B : R, sz, cols[k][1] - 5)), rh = Math.max(...L.map(l => l.length)) * (sz + 2) + 3; h += rh; return {L, rh}; });
+        return {n, ds, rows}; }); return {h, at}; };
+      let sz = 8.5, P0 = plan(sz); while (P0.h > Hh - 2 * M && sz > 5.5) { sz -= .25; P0 = plan(sz); }
+      page = doc.addPage([W, Hh]); y = Hh - M;
+      page.drawText(T(`École pour le service de pionnier ${E.annee || ''} — Classe ${X().libC(C)} — ${f ? `Formateur${lettreF ? ' ' + lettreF : ''} : ${f}` : 'Ateliers sans formateur désigné'}`), {x: M, y: y - 13, size: 13, font: B, color: rgb(.12, .25, .4)}); y -= 26;
+      for (const {n, ds, rows} of P0.at) {
+        const date = dateAt(C, ds[0].jour);
+        page.drawRectangle({x: M, y: y - sz - 7, width: W - 2 * M, height: sz + 8, color: fond[0]});
+        page.drawText(T(`Atelier ${n} — ${date ? X().longDate(date) : ds[0].jour} — ${lecCourt(ds[0].lecon)}`).slice(0, 170), {x: M + 4, y: y - sz - 3, size: sz + 1, font: B}); y -= sz + 12;
+        let x = M; for (const [h] of cols) { page.drawText(h, {x: x + 2, y: y - sz, size: sz, font: B}); x += cols.find(c => c[0] === h)[1]; } y -= sz + 4;
+        rows.forEach(({L, rh}, i) => {
+          page.drawRectangle({x: M, y: y - rh + 1, width: W - 2 * M, height: rh, color: fond[i % 2 ? 1 : 2]});
+          let x2 = M; L.forEach((ls, k) => { ls.forEach((l, j) => page.drawText(l, {x: x2 + 2, y: y - sz - j * (sz + 2), size: sz, font: k === 0 ? B : R})); x2 += cols[k][1]; }); y -= rh;
+        });
+        y -= 8;
+      }
     }
     // tableau des participations
     const P = participants(E, C), {ats, maxN, c} = compteurs(E, C);
@@ -314,20 +323,23 @@ App.espAteliers = (() => {
   }
 
   /* ---------- Envoi (préparé, jamais automatique) ---------- */
-  async function envoyer(E, C, d) {
-    const A = attrib(E, C), o = (A.a[d.id] || []).slice(0, d.n).map(id => E.eleves.find(p => p.id === id)).filter(Boolean);
-    const bytes = await lettrePdf(E, C, d), nom = nomLettre(E, C, d), blob = new Blob([bytes], {type: 'application/pdf'}), file = new File([blob], nom, {type: 'application/pdf'});
-    const canShare = !!(navigator.canShare && navigator.canShare({files: [file]})), date = dateAt(C, d.jour);
-    const subj = `École pour le service de pionnier — atelier ${d.at} (${date ? X().court(date) : d.jour}) : ${d.devoir}`;
-    const body = `Bonjour,\n\nTu trouveras ci-joint le devoir qui t’est attribué pour l’atelier ${d.at} de l’École pour le service de pionnier (${date ? X().longDate(date) : d.jour}) : ${d.devoir}.\n\nMerci de me confirmer que tu l’acceptes.\n\nFraternellement,\n${champs('{{exp_prenom}} {{exp_nom}}')}`;
-    const html = `<p class="small muted" style="margin-top:0">📕 <strong>${api.esc(nom)}</strong></p>
-      <div class="small" style="margin-bottom:4px"><strong>Destinataires</strong></div>
-      <div style="border:1px solid var(--line);border-radius:6px;padding:4px 8px">${o.map(p => `<label class="row small" style="gap:6px;padding:2px 0"><input type="checkbox" data-to="${api.esc(X().mail(p))}" ${X().mail(p) ? 'checked' : 'disabled'}> ${api.esc(X().nomOf(p))} <span class="muted">${api.esc(X().mail(p) || 'pas de mail')}</span></label>`).join('')}</div>
-      <label class="field" style="margin-top:8px"><span>Objet</span><input type="text" id="mSubj" value="${api.esc(subj)}"></label>
-      <label class="field"><span>Message</span><textarea id="mBody" rows="7">${api.esc(body)}</textarea></label>
-      <p class="small muted" style="margin:6px 0 0">Rien ne part sans vous : ${canShare ? '« Partager avec la pièce jointe » ouvre Mail ou Gmail avec la lettre jointe (les adresses sont copiées : collez-les dans « À »). ' : ''}« Ouvrir la messagerie » prépare le mail adressé et télécharge la lettre, à joindre.</p>`;
-    const read = el => ({to: api.$$('input[data-to]:checked', el).map(i => i.dataset.to).filter(Boolean), subj: api.$('#mSubj', el).value, body: api.$('#mBody', el).value});
-    return api.modal({title: 'Envoyer la lettre d’attribution', wide: true, body: html, actions: [
+  const demosDe = (E, C, p) => prog(E).filter(d => (attrib(E, C).a[d.id] || []).slice(0, d.n).includes(p.id));
+  const nomPionnier = (E, C, p) => App.pdf.fileName(`ESP ${E.annee || ''} - ${X().libC(C)} - ateliers - ${p.nom} ${p.prenom}`) + '.pdf';
+  async function pionnierPdf(E, C, p) { return (await lettreDoc(E, C, demosDe(E, C, p))).save(); }
+  async function envoyer(E, C, p) {
+    const ds = demosDe(E, C, p); if (!ds.length) return api.toast('Aucune démonstration attribuée à ce pionnier.', 'error');
+    const nom = nomPionnier(E, C, p), blob = new Blob([await pionnierPdf(E, C, p)], {type: 'application/pdf'}), file = new File([blob], nom, {type: 'application/pdf'});
+    const canShare = !!(navigator.canShare && navigator.canShare({files: [file]})), m0 = X().mail(p);
+    const liste = ds.map(d => { const date = dateAt(C, d.jour); return `- atelier ${d.at} (${date ? X().longDate(date) : d.jour}) : ${d.devoir}`; }).join('\n');
+    const subj = `École pour le service de pionnier — ${ds.length > 1 ? `tes ${ds.length} devoirs` : 'ton devoir'} pour les ateliers`;
+    const body = `Bonjour ${p.prenom || ''},\n\nTu trouveras ci-joint ${ds.length > 1 ? 'les devoirs qui te sont attribués' : 'le devoir qui t’est attribué'} pour les ateliers de l’École pour le service de pionnier :\n${liste}\n\nMerci de me confirmer que tu ${ds.length > 1 ? 'les acceptes' : 'l’acceptes'}.\n\nFraternellement,\n${champs('{{exp_prenom}} {{exp_nom}}')}`;
+    const html = `<p class="small muted" style="margin-top:0">📕 <strong>${api.esc(nom)}</strong> (${ds.length} page${ds.length > 1 ? 's' : ''})</p>
+      <label class="field"><span>À</span><input type="text" id="mTo" value="${api.esc(m0)}" placeholder="pas de mail pour ${api.esc(X().nomOf(p))}"></label>
+      <label class="field"><span>Objet</span><input type="text" id="mSubj" value="${api.esc(subj)}"></label>
+      <label class="field"><span>Message</span><textarea id="mBody" rows="9">${api.esc(body)}</textarea></label>
+      <p class="small muted" style="margin:6px 0 0">Rien ne part sans vous : ${canShare ? '« Partager avec la pièce jointe » ouvre Mail ou Gmail avec les lettres jointes (l’adresse est copiée : collez-la dans « À »). ' : ''}« Ouvrir la messagerie » prépare le mail adressé et télécharge les lettres, à joindre.</p>`;
+    const read = el => ({to: api.$('#mTo', el).value.split(/[,;\s]+/).filter(x => /@/.test(x)), subj: api.$('#mSubj', el).value, body: api.$('#mBody', el).value});
+    return api.modal({title: `Lettres d’attribution — ${X().nomOf(p)}`, wide: true, body: html, actions: [
       {label: 'Annuler', value: null},
       {label: 'Ouvrir la messagerie', onClick: el => { const m = read(el); api.download(nom, blob); setTimeout(() => location.href = `mailto:${m.to.map(encodeURIComponent).join(',')}?subject=${encodeURIComponent(m.subj)}&body=${encodeURIComponent(m.body)}`, 600); return 'ok'; }},
       ...(canShare ? [{label: 'Partager avec la pièce jointe', kind: 'primary', onClick: async el => { const m = read(el); try { await navigator.clipboard?.writeText(m.to.join(', ')); } catch (e) { /* rien */ }
@@ -427,23 +439,24 @@ App.espAteliers = (() => {
                     <div class="small muted" title="${api.esc(d.instr)}">${api.esc(d.cadre)}</div>${al.length ? `<div class="small" style="color:#a85a00">⚠ ${al.map(api.esc).join(' · ')}</div>` : ''}</td>
                   <td style="${bg ? 'background:' + bg : ''}">${Array.from({length: d.n}, (_, k) => `<div class="row" style="gap:4px;margin:2px 0;flex-wrap:nowrap"><span class="small muted" style="width:28px">N°${k + 1}</span><select data-slot="${k}" style="width:auto;max-width:240px">${opt(o[k] || '', d)}</select>
                       ${o[k] ? `<label class="small" title="A accepté son devoir"><input type="checkbox" data-ok="${o[k]}" ${A.ok[d.id + ':' + o[k]] ? 'checked' : ''}> ✔</label><button class="btn ghost" data-rempl="${k}" title="Proposer quelqu’un d’autre pour cette place" style="padding:2px 6px">⟳</button>` : ''}</div>`).join('')}</td>
-                  <td style="white-space:nowrap;${bg ? 'background:' + bg : ''}"><button class="btn ghost" data-ed title="Modifier la démonstration">✏️</button> <button class="btn" data-pdf ${o.slice(0, d.n).some(Boolean) ? '' : 'disabled'}>Lettre PDF</button> <button class="btn" data-mail ${o.slice(0, d.n).some(Boolean) ? '' : 'disabled'} title="Préparer le mail aux participants (rien ne part sans vous)">✉</button></td></tr>`; }).join('')}`; }).join('')}
+                  <td style="white-space:nowrap;${bg ? 'background:' + bg : ''}"><button class="btn ghost" data-ed title="Modifier la démonstration">✏️</button> <button class="btn" data-pdf ${o.slice(0, d.n).some(Boolean) ? '' : 'disabled'}>Lettre PDF</button></td></tr>`; }).join('')}`; }).join('')}
           </tbody></table></div>`}</div>
 
       ${pr.length ? `<div class="card stack" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Participations par pionnier</strong><span class="small muted">${(C.formateurs || []).filter(Boolean).length > 1 ? `<span style="background:${FONDH[0]};padding:1px 6px;border-radius:4px">${api.esc(String(C.formateurs[0]).replace(/\s*\([^)]*\)\s*$/, ''))} (A)</span> <span style="background:${FONDH[1]};padding:1px 6px;border-radius:4px">${api.esc(String(C.formateurs[1]).replace(/\s*\([^)]*\)\s*$/, ''))} (B)</span> · ` : ''}Âge et années de service : modifiables, ils servent aux associations</span></div>
-        <div class="table-wrap"><table class="list zebra"><thead><tr><th>Pionnier</th><th>Assemblée</th><th>Âge</th><th>Années de service</th>${ats.map(a => { const fi = formIdx(E, C, a), f = (C.formateurs || [])[fi]; return `<th colspan="${maxN[a]}" style="text-align:center;border-left:1px solid var(--line);${FONDH[fi] ? 'background:' + FONDH[fi] : ''}">Atelier ${a}${f ? `<div class="small" style="font-weight:400">${api.esc(String(f).replace(/\s*\([^)]*\)\s*$/, ''))}</div>` : ''}</th>`; }).join('')}<th style="border-left:1px solid var(--line)">P1</th><th>Total</th><th>Remarque</th></tr>
-          <tr><th></th><th></th><th></th><th></th>${ats.map(a => Array.from({length: maxN[a]}, (_, k) => `<th class="small" style="text-align:center;${k ? '' : 'border-left:1px solid var(--line);'}${FOND[formIdx(E, C, a)] ? 'background:' + FOND[formIdx(E, C, a)] : ''}">P${k + 1}</th>`).join('')).join('')}<th style="border-left:1px solid var(--line)"></th><th></th><th></th></tr></thead><tbody>
+        <div class="table-wrap"><table class="list zebra"><thead><tr><th>Pionnier</th><th>Assemblée</th><th>Âge</th><th>Années de service</th>${ats.map(a => { const fi = formIdx(E, C, a), f = (C.formateurs || [])[fi]; return `<th colspan="${maxN[a]}" style="text-align:center;border-left:1px solid var(--line);${FONDH[fi] ? 'background:' + FONDH[fi] : ''}">Atelier ${a}${f ? `<div class="small" style="font-weight:400">${api.esc(String(f).replace(/\s*\([^)]*\)\s*$/, ''))}</div>` : ''}</th>`; }).join('')}<th style="border-left:1px solid var(--line)">P1</th><th>Total</th><th>Remarque</th><th>Lettres</th></tr>
+          <tr><th></th><th></th><th></th><th></th>${ats.map(a => Array.from({length: maxN[a]}, (_, k) => `<th class="small" style="text-align:center;${k ? '' : 'border-left:1px solid var(--line);'}${FOND[formIdx(E, C, a)] ? 'background:' + FOND[formIdx(E, C, a)] : ''}">P${k + 1}</th>`).join('')).join('')}<th style="border-left:1px solid var(--line)"></th><th></th><th></th><th></th></tr></thead><tbody>
           ${P.map(p => { const x = c[p.id] || {}, tot = x.tot || 0, cible = places / (P.length || 1), loin = Math.abs(tot - cible) >= 1;
             return `<tr data-p="${p.id}"><td style="white-space:nowrap"><strong>${api.esc(X0.nomOf(p))}</strong> <span class="small muted">${X0.soeur(p) ? 'S' : 'F'}</span>${fonctionTxt(p).map(f => ` <span class="pill" style="${/^Ancien/.test(f) ? 'background:#e3ecf9;color:#1d4f91' : /^Assistant/.test(f) ? 'background:#e6f3ea;color:#1e6b25' : 'background:#f3ecfb;color:#5b2d91'}">${api.esc(f)}</span>`).join('')}</td><td class="small">${api.esc(p.asm || '')}</td>
               <td><input type="number" data-age min="10" max="110" value="${age(p) ?? ''}" style="width:62px" ${agePers(p) != null ? 'title="D’après la date de naissance de l’annuaire"' : ''}></td><td><input type="number" data-an min="0" max="80" step="0.5" value="${annees(p) ?? ''}" style="width:62px"></td>
               ${ats.map(a => Array.from({length: maxN[a]}, (_, k) => `<td style="text-align:center;${k ? '' : 'border-left:1px solid var(--line);'}${FOND[formIdx(E, C, a)] ? 'background:' + FOND[formIdx(E, C, a)] : ''}">${x[a + '_' + k] ? `<strong>${x[a + '_' + k]}</strong>` : '<span class="muted">0</span>'}</td>`).join('')).join('')}
               <td style="text-align:center;border-left:1px solid var(--line)">${x.t0 || 0}</td><td style="text-align:center"><span class="pill" style="${loin ? 'background:#fff4d6;color:#7a5600' : 'background:#e3f4e4;color:#1e6b25'}">${tot}</span></td>
-              <td><input type="text" data-rq value="${api.esc(p.rq || '')}" placeholder="—" style="width:150px"></td></tr>`; }).join('')}
+              <td><input type="text" data-rq value="${api.esc(p.rq || '')}" placeholder="—" style="width:150px"></td>
+              <td style="white-space:nowrap"><button class="btn" data-ppdf ${tot ? '' : 'disabled'} title="Ses lettres d’attribution dans un seul PDF (une page par démonstration)">PDF</button> <button class="btn" data-pmail ${tot ? '' : 'disabled'} title="Préparer le mail avec ses lettres (rien ne part sans vous)">✉</button></td></tr>`; }).join('')}
           </tbody></table></div></div>
 
       <div class="card stack"><strong>Lettres d’attribution</strong>
-        <p class="small muted" style="margin:0">Une lettre par démonstration, adressée à tous ses participants : jour et date de la classe, leçon, devoir, durée, cadre, instructions, puis les participants avec leur portable et leur mail. ${L.titre ? `Titre : « ${api.esc(L.titre)} ».` : ''}</p>
-        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="aLet">Modifier le texte de la lettre</button><button class="btn primary" id="aZip">Toutes les lettres (ZIP)</button><button class="btn" id="aUn">Toutes dans un seul PDF</button><button class="btn" id="aForm" title="Programme par atelier avec les participants, sans les instructions, puis le tableau des participations">Feuille des formateurs (PDF)</button></div></div>` : ''}`;
+        <p class="small muted" style="margin:0">Chaque pionnier reçoit ses lettres dans un seul PDF, une page par démonstration (boutons PDF et ✉ du tableau ci-dessus) : jour et date de la classe, leçon, devoir, durée, cadre, instructions, puis les participants avec leur portable et leur mail. ${L.titre ? `Titre : « ${api.esc(L.titre)} ».` : ''}</p>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="aLet">Modifier le texte de la lettre</button><button class="btn primary" id="aZip">Un PDF par pionnier (ZIP)</button><button class="btn" id="aUn">Tout dans un seul PDF (par pionnier)</button><button class="btn" id="aForm" title="Une page par formateur : ses ateliers avec les participants, sans les instructions ; puis le tableau des participations">Feuille des formateurs (PDF)</button></div></div>` : ''}`;
   }
 
   function bind(el, E, st, draw) {
@@ -473,24 +486,26 @@ App.espAteliers = (() => {
         save(); const p = E.eleves.find(x => x.id === arr[k]); api.toast(p && arr[k] !== avant ? `Proposé : ${X0.nomOf(p)}` : 'Personne d’autre ne convient mieux.'); draw(); });
       api.$('[data-ed]', tr)?.addEventListener('click', async () => { if (await editDemo(E, d)) draw(); });
       api.$('[data-pdf]', tr)?.addEventListener('click', e => busy(e.target, async () => api.download(nomLettre(E, C, d), new Blob([await lettrePdf(E, C, d)], {type: 'application/pdf'}))));
-      api.$('[data-mail]', tr)?.addEventListener('click', () => envoyer(E, C, d));
     }
     for (const tr of api.$$('tr[data-p]', el)) {
       const p = E.eleves.find(x => x.id === tr.dataset.p); if (!p) continue;
       api.$('[data-age]', tr)?.addEventListener('change', e => { const v = e.target.value; if (v === '') delete p.age; else p.age = +v; save(); });
       api.$('[data-an]', tr)?.addEventListener('change', e => { const v = e.target.value; if (v === '') delete p.annees; else p.annees = +v; save(); });
+      api.$('[data-ppdf]', tr)?.addEventListener('click', e => busy(e.target, async () => api.download(nomPionnier(E, C, p), new Blob([await pionnierPdf(E, C, p)], {type: 'application/pdf'}))));
+      api.$('[data-pmail]', tr)?.addEventListener('click', () => envoyer(E, C, p));
       api.$('[data-rq]', tr)?.addEventListener('change', e => { p.rq = e.target.value.trim(); if (!p.rq) delete p.rq; save(); });
     }
     api.$('#aLet', el)?.addEventListener('click', async () => { if (await editLettre(E)) draw(); });
-    const avec = () => prog(E).filter(d => (A.a[d.id] || []).slice(0, d.n).some(Boolean));
+    const avecP = () => participants(E, C).filter(p => demosDe(E, C, p).length);
     api.$('#aZip', el)?.addEventListener('click', e => busy(e.target, async () => {
-      const ds = avec(); if (!ds.length) return api.toast('Aucune démonstration attribuée.', 'error');
-      const files = []; for (const d of ds) files.push({name: nomLettre(E, C, d), bytes: new Uint8Array(await lettrePdf(E, C, d))});
+      const ps = avecP(); if (!ps.length) return api.toast('Aucune démonstration attribuée.', 'error');
+      const files = []; for (const p of ps) files.push({name: nomPionnier(E, C, p), bytes: new Uint8Array(await pionnierPdf(E, C, p))});
       api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X0.libC(C)} - lettres des ateliers`) + '.zip', App.files.zip(files));
     }));
     api.$('#aUn', el)?.addEventListener('click', e => busy(e.target, async () => {
-      const ds = avec(); if (!ds.length) return api.toast('Aucune démonstration attribuée.', 'error');
-      api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X0.libC(C)} - lettres des ateliers`) + '.pdf', new Blob([await (await lettreDoc(E, C, ds)).save()], {type: 'application/pdf'}));
+      const ps = avecP(); if (!ps.length) return api.toast('Aucune démonstration attribuée.', 'error');
+      let doc = null; for (const p of ps) doc = await lettreDoc(E, C, demosDe(E, C, p), doc);
+      api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X0.libC(C)} - lettres des ateliers`) + '.pdf', new Blob([await doc.save()], {type: 'application/pdf'}));
     }));
     api.$('#aForm', el)?.addEventListener('click', e => busy(e.target, async () => api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X0.libC(C)} - ateliers (formateurs)`) + '.pdf', new Blob([await formateursPdf(E, C)], {type: 'application/pdf'}))));
   }
