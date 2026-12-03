@@ -630,21 +630,24 @@ App.circo = (() => {
     const quoi = d.kind === 'progMoi' ? 'mon programme de prédication' : d.kind === 'progEpouse' ? `le programme de prédication${qui ? ' de ' + qui : ' de mon épouse'}`
       : d.kind === 'semaine' ? 'le programme de la semaine spéciale' : `le document « ${kl.l} »`;
     const corps = `Bonjour,\n\nVeuillez trouver ci-joint ${quoi} pour l’assemblée de ${name}.\n\nFraternellement,\n${[pr.prenom, pr.nom].filter(Boolean).join(' ')}`;
+    const mk = 'circo-' + (d.kind || 'doc'), mvars = {assemblee: name, quoi, qui, signature: [pr.prenom, pr.nom].filter(Boolean).join(' ')}, origine = {subj: sujet, body: corps};
+    const ap = App.mailer.appliquer(mk, sujet, corps, mvars);
     const canShare = !!(navigator.canShare && navigator.canShare({files: [new File([blob], d.name, {type: blob.type})]}));
     const body = `<p class="small muted" style="margin-top:0">${docIcon(d)} <strong>${api.esc(d.name)}</strong> · ${kSize(d.size)}</p>
       <div class="small" style="margin-bottom:4px"><strong>Destinataires</strong> (adresses de l’annuaire)</div>
       ${cand.length ? `<div style="max-height:180px;overflow:auto;border:1px solid var(--line,#e2e4e8);border-radius:6px;padding:4px 8px">${cand.map(p => `<label class="row small" style="gap:6px;padding:2px 0"><input type="checkbox" data-to="${api.esc(p.email)}" ${(p.resp || []).some(r => DEF.includes(r)) ? 'checked' : ''}> ${api.esc(fn(p))} <span class="muted">${api.esc((p.resp || []).filter(r => KEY.includes(r)).join(', ') || p.fonction || '')} · ${api.esc(p.email)}</span></label>`).join('')}</div>`
         : `<p class="small muted">Aucun ancien de ${api.esc(name)} n’a d’adresse mail dans l’annuaire.</p>`}
       <label class="field" style="margin-top:8px"><span>Autres adresses (séparées par des virgules)</span><input type="text" id="mOther" placeholder="ex. : prenom.nom@exemple.fr"></label>
-      <label class="field"><span>Objet</span><input type="text" id="mSubj" value="${api.esc(sujet)}"></label>
-      <label class="field"><span>Message</span><textarea id="mBody" rows="7">${api.esc(corps)}</textarea></label>
+      <label class="field"><span>Objet</span><input type="text" id="mSubj" value="${api.esc(ap.subj)}"></label>
+      <label class="field"><span>Message</span><textarea id="mBody" rows="7">${api.esc(ap.body)}</textarea></label>${App.mailer.noteRetenu(ap)}
       <p class="small muted" style="margin:6px 0 0">${canShare ? '« Partager avec la pièce jointe » ouvre le choix de l’application (Mail, Gmail…) avec le PDF déjà joint ; les adresses sont copiées : collez-les dans « À ». ' : ''}« ${App.mailer.libelle()} » prépare le mail avec les destinataires et télécharge le fichier : joignez-le avant d’envoyer.</p>`;
     const read = el => ({to: [...api.$$('input[data-to]:checked', el).map(i => i.dataset.to), ...api.$('#mOther', el).value.split(/[,;\s]+/).filter(x => /@/.test(x))],
       subj: api.$('#mSubj', el).value, body: api.$('#mBody', el).value});
     await api.modal({title: 'Envoyer par mail', body, wide: true, actions: [
       {label: 'Annuler', value: null},
-      {label: App.mailer.libelle(), onClick: el => { const m = read(el); return App.mailer.envoyer({to: m.to, subj: m.subj, body: m.body, blob, fileName: d.name}); }},
-      ...(canShare ? [{label: 'Partager avec la pièce jointe', kind: 'primary', onClick: el => { const m = read(el);
+      App.mailer.actionOrigine(mk, origine),
+      {label: App.mailer.libelle(), onClick: el => { const m = read(el); App.mailer.retenir(mk, m.subj, m.body, mvars, origine); return App.mailer.envoyer({to: m.to, subj: m.subj, body: m.body, blob, fileName: d.name}); }},
+      ...(canShare ? [{label: 'Partager avec la pièce jointe', kind: 'primary', onClick: el => { const m = read(el); App.mailer.retenir(mk, m.subj, m.body, mvars, origine);
         if (m.to.length && navigator.clipboard) navigator.clipboard.writeText(m.to.join(', ')).catch(() => {});
         navigator.share({files: [new File([blob], d.name, {type: blob.type || 'application/pdf'})], title: m.subj, text: m.body})
           .then(() => api.toast(m.to.length ? 'Adresses copiées : collez-les dans « À » avant d’envoyer.' : 'Partage ouvert'))

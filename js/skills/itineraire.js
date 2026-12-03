@@ -405,7 +405,7 @@ App.registerSkill({
         {label: 'Fermer', value: null, onClick: el => { keep(el); }},
         {label: 'PDF', onClick: async el => { try { api.download(fileName, await blobOf(el)); } catch (e) { api.toast(e.message, 'error'); } return false; }},
         {label: 'Envoyer par mail…', onClick: async el => { let blob; try { blob = await blobOf(el); } catch (e) { api.toast(e.message, 'error'); return false; }
-          const x = read(el); await App.mailer.open({asm: r.asm, blob, fileName, defaults: ['CCA', 'Secrétaire'], subject: `Annonce de la visite du responsable de circonscription — ${x.date}`,
+          const x = read(el); await App.mailer.open({asm: r.asm, blob, fileName, defaults: ['CCA', 'Secrétaire'], modele: {kind: 'itin-s302', vars: {date: x.date, assemblee: x.asm, signature: x.rc}}, subject: `Annonce de la visite du responsable de circonscription — ${x.date}`,
             body: `Bonjour,\n\nVeuillez trouver ci-joint l’annonce de la prochaine visite du responsable de circonscription (S-302), du ${x.date}.\n\nFraternellement,\n${x.rc}`});
           if (!r.s302 && await api.confirm('S-302', `Cocher « S-302 » pour ${x.asm} ?`, 'Cocher')) { r.s302 = true; api.save(); }
           return false; }},
@@ -486,6 +486,7 @@ App.registerSkill({
         {label: 'PDF', onClick: async el => { keep(el); api.download(fileName, await blobOf(el)); return false; }},
         {label: 'Envoyer par mail…', onClick: async el => { keep(el); const blob = await blobOf(el);
           await App.mailer.open({asm: r.asm, blob, fileName, defaults: kind === 's302' ? ['CCA', 'Secrétaire'] : ['CCA'],
+            modele: {kind: 'itin-' + kind, vars: {semaine: ctx.semaine, assemblee: ctx.assemblee, coordinateur: ctx.coordinateur.replace(/^frère\s+/, ''), signature: [api.data.settings.profil?.prenom, api.data.settings.profil?.nom].filter(Boolean).join(' ')}},
             subject: kind === 's302' ? `Annonce de la visite du responsable de circonscription — ${ctx.semaine}` : `Semaine spéciale du ${ctx.semaine} — ${ctx.assemblee}`,
             body: `Bonjour${kind === 'cour' ? ' ' + ctx.coordinateur.replace(/^frère\s+/, '') : ''},\n\nVeuillez trouver ci-joint ${kind === 's302' ? 'l’annonce de la prochaine visite du responsable de circonscription (S-302)' : 'les informations pour l’organisation de la semaine spéciale'}.\n\nFraternellement,\n${[api.data.settings.profil?.prenom, api.data.settings.profil?.nom].filter(Boolean).join(' ')}`});
           if (!r[flag] && await api.confirm(lbl, `Cocher « ${kind === 's302' ? 'S-302' : 'Cour.'} » pour ${ctx.assemblee} ?`, 'Cocher')) { r[flag] = true; api.save(); render(); }
