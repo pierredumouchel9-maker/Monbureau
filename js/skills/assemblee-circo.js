@@ -246,23 +246,22 @@ App.ac = (() => {
     for (const sess of ['am', 'pm']) {
       const page = doc.addPage([W, H]); let y = H - M;
       const center = (t, f, s, c = ink) => { for (const l of wrap(t, f, s, W - 2 * M)) { page.drawText(l, {x: (W - f.widthOfTextAtSize(l, s)) / 2, y: y - s, size: s, font: f, color: c}); y -= s * 1.4; } };
-      center('ASSEMBLÉE DE CIRCONSCRIPTION', B, 16, blue); y -= 4; center(A.theme || '', B, 13); y -= 2; center(longDate(A.date), Rf, 11.5, mute); y -= 12;
-      page.drawRectangle({x: M, y: y - 24, width: W - 2 * M, height: 24, color: blue}); const st = sess === 'am' ? 'SESSION DU MATIN' : 'SESSION DE L’APRÈS-MIDI';
-      page.drawText(T(st), {x: (W - B.widthOfTextAtSize(T(st), 12)) / 2, y: y - 16.5, size: 12, font: B, color: rgb(1, 1, 1)}); y -= 36;
+      center('ASSEMBLÉE DE CIRCONSCRIPTION', B, 15, blue); y -= 6; center(A.theme || '', B, 12.5); y -= 4; center(longDate(A.date), Rf, 11, mute); y -= 12;
+      page.drawRectangle({x: M, y: y - 20, width: W - 2 * M, height: 20, color: blue}); const st = sess === 'am' ? 'SESSION DU MATIN' : 'SESSION DE L’APRÈS-MIDI';
+      page.drawText(T(st), {x: (W - B.widthOfTextAtSize(T(st), 11)) / 2, y: y - 14, size: 11, font: B, color: rgb(1, 1, 1)}); y -= 32;
       const pres = A.pres?.[sess] || {}, {rows} = timed(A, sess); let serie = null, n = 0;
       const ligne = (h, titre, sub, duree, p, opts = {}) => {
-        const tl = wrap(titre, B, 11, wT - (opts.ind || 0)), sl = sub ? wrap(sub, Rf, 9, wT - (opts.ind || 0)) : [], hh = Math.max(tl.length * 15 + sl.length * 12, p?.asm ? 28 : 16) + 14;
-        if (opts.fond) page.drawRectangle({x: M, y: y - hh + 4, width: W - 2 * M, height: hh, color: band});
-        const y0 = y - 7;
-        if (h != null) page.drawText(fmt(h), {x: cH, y: y0 - 11, size: 11, font: B, color: ink});
-        tl.forEach((l, k) => page.drawText(l, {x: cT + (opts.ind || 0), y: y0 - 11 - k * 15, size: 11, font: B, color: ink}));
-        sl.forEach((l, k) => page.drawText(l, {x: cT + (opts.ind || 0), y: y0 - 13 - tl.length * 15 - k * 12, size: 9, font: Rf, color: mute}));
-        if (duree) page.drawText(`${duree} min`, {x: cD, y: y0 - 11, size: 10, font: Rf, color: mute});
-        if (p?.nom) { page.drawText(T(nomOf(p)), {x: cO, y: y0 - 11, size: 10.5, font: B, color: ink}); if (p.asm) page.drawText(T(p.asm), {x: cO, y: y0 - 24, size: 9, font: Rf, color: mute}); }
-        y -= hh; page.drawLine({start: {x: M, y: y + 4}, end: {x: W - M, y: y + 4}, thickness: .4, color: rgb(.85, .87, .9)});
+        const tl = wrap(titre, B, 10.5, wT - (opts.ind || 0)), sl = sub ? wrap(sub, Rf, 8.5, wT - (opts.ind || 0)) : [], hh = Math.max(tl.length * 13 + sl.length * 10.5, p?.asm ? 24 : 14) + 8;
+        if (opts.fond) page.drawRectangle({x: M, y: y - hh + 3, width: W - 2 * M, height: hh, color: band});
+        if (h != null) page.drawText(fmt(h), {x: cH, y: y - 11, size: 10.5, font: B, color: ink});
+        tl.forEach((l, k) => page.drawText(l, {x: cT + (opts.ind || 0), y: y - 11 - k * 13, size: 10.5, font: B, color: ink}));
+        sl.forEach((l, k) => page.drawText(l, {x: cT + (opts.ind || 0), y: y - 11 - tl.length * 13 - k * 10.5, size: 8.5, font: Rf, color: mute}));
+        if (duree) page.drawText(`${duree} min`, {x: cD, y: y - 11, size: 9.5, font: Rf, color: mute});
+        if (p?.nom) { page.drawText(T(nomOf(p)), {x: cO, y: y - 11, size: 10, font: B, color: ink}); if (p.asm) page.drawText(T(p.asm), {x: cO, y: y - 22, size: 8.5, font: Rf, color: mute}); }
+        y -= hh; page.drawLine({start: {x: M, y: y + 3}, end: {x: W - M, y: y + 3}, thickness: .4, color: rgb(.85, .87, .9)});
       };
       for (const {it, h} of rows) {
-        if (it.type === 'partie') { if (!serie || N(serie) !== N(it.expose)) { serie = it.expose; n = 0; y -= 10; for (const l of wrap(`Exposé en ${['', 'une', 'deux', 'trois', 'quatre', 'cinq'][A.items.filter(x => x.type === 'partie' && N(x.expose) === N(it.expose)).length] || 'plusieurs'} parties : ${it.expose}`, B, 11, W - 2 * M - 50)) { page.drawText(l, {x: cT, y: y - 11, size: 11, font: B, color: blue}); y -= 16; } }
+        if (it.type === 'partie') { if (!serie || N(serie) !== N(it.expose)) { serie = it.expose; n = 0; y -= 4; for (const l of wrap(`Exposé en ${['', 'une', 'deux', 'trois', 'quatre', 'cinq'][A.items.filter(x => x.type === 'partie' && N(x.expose) === N(it.expose)).length] || 'plusieurs'} parties : ${it.expose}`, B, 10.5, W - 2 * M - 50)) { page.drawText(l, {x: cT, y: y - 11, size: 10.5, font: B, color: blue}); y -= 14; } }
           ligne(h, `${++n}. ${it.titre}`, [it.plan, partTxt(it), it.remarque].filter(Boolean).join(' · '), it.duree, it, {ind: 14}); continue; }
         serie = null;
         if (it.type === 'musique') { ligne(h, 'Musique', '', it.duree, pres, {fond: true}); continue; }
