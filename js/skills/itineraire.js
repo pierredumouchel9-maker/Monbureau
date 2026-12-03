@@ -212,8 +212,12 @@ App.registerSkill({
         // années civiles couvertes par les itinéraires enregistrés
         const ys = new Set(); for (const a of store().annees) { const s0 = D(a.debut), e0 = add(s0, 7 * a.semaines.length); for (let y = s0.getFullYear(); y <= e0.getFullYear(); y++) ys.add(y); }
         const list = [...ys].sort(), def = list.includes(today().getFullYear()) ? today().getFullYear() : list.at(-1);
-        const y = list.length > 1 ? await api.modal({title: 'Calendrier PDF', body: `<label class="field"><span>Année civile</span><select id="cY">${list.map(v => `<option ${v === def ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-          <p class="small muted">Janvier à décembre, à partir des semaines de tous les itinéraires enregistrés.</p>`, actions: [{label: 'Annuler', value: null}, {label: 'Créer le PDF', kind: 'primary', onClick: b => +api.$('#cY', b).value}]}) : def;
+        const y = await api.modal({title: 'Calendrier PDF', body: `<label class="field"><span>Année civile</span><select id="cY">${list.map(v => `<option ${v === def ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+          <label class="field"><span>Date du Mémorial</span><input type="date" id="cM" value="${memorialDe(def)}"></label>
+          <p class="small muted">Janvier à décembre, à partir des semaines de tous les itinéraires enregistrés. Le Mémorial est marqué en rouge à sa date, même sans ligne « Mémorial » dans l’itinéraire ; les dates annoncées jusqu’en 2029 sont déjà connues, une autre date se corrige ici.</p>`,
+          onMount: b => api.$('#cY', b).addEventListener('change', e => { api.$('#cM', b).value = memorialDe(+e.target.value); }),
+          actions: [{label: 'Annuler', value: null}, {label: 'Créer le PDF', kind: 'primary', onClick: b => { const yy = +api.$('#cY', b).value, m = api.$('#cM', b).value;
+            if (m && m.slice(0, 4) === String(yy) && m !== MEMORIAL[yy]) (store().memorial ??= {})[yy] = m; else if (store().memorial) delete store().memorial[yy]; api.save(); return yy; }}]});
         if (!y) return;
         try { api.download(`Calendrier ${y}.pdf`, await calendrier(y)); } catch (e) { console.error(e); api.toast('PDF impossible : ' + e.message, 'error'); } };
       if (api.$('#iPdf', el)) api.$('#iPdf', el).onclick = async () => { try { api.download(`Itinéraire ${A.titre}.pdf`, await pdf(A)); } catch (e) { api.toast('PDF impossible : ' + e.message, 'error'); } };
@@ -549,6 +553,9 @@ App.registerSkill({
     }
     const CAL = {visite: ['#f8cbad', '#1f2328'], src: ['#d9d9d9', '#1f2328'], vacances: ['#e2efda', '#1f2328'], repos: ['#e2efda', '#1f2328'], pp: ['#fde9e1', '#1f2328'],
       formation: ['#2e75b6', '#ffffff'], ac: ['#ffffff', '#c00000'], ar: ['#ffffff', '#c00000'], memorial: ['#ffffff', '#c00000'], autre: ['#f2f2f2', '#1f2328']};
+    // Mémorial : dates annoncées (jw.org), corrigeables pour chaque année dans la fenêtre du calendrier
+    const MEMORIAL = {2025: '2025-04-12', 2026: '2026-04-02', 2027: '2027-03-22', 2028: '2028-04-09', 2029: '2029-03-29'};
+    const memorialDe = y => store().memorial?.[y] || MEMORIAL[y] || '';
     async function calendrier(Y) {
       const {PDFDocument, StandardFonts, rgb} = window.PDFLib, T = t => App.pdf.clean(String(t ?? ''));
       const doc = await PDFDocument.create(); doc.setTitle(`Calendrier ${Y}`); doc.setCreator('Mon Bureau');
@@ -568,6 +575,8 @@ App.registerSkill({
         const [k0, k1] = isESP(r) ? [-1, 4] : [0, 5];
         for (let k = k0; k <= k1; k++) byDay[iso(add(w.s, k))] = {r, key: A.id + ':' + i}; });
       const label = r => { const t = isV(r.type) && r.asm ? r.asm : String(r.libelle || '').split(/\s[*(]|\s-\s|\s\d+\s*min/)[0]; return t.trim(); };
+      // Mémorial à sa date, même sans ligne dans l'itinéraire
+      { const dm = memorialDe(Y); if (dm && !dayRed[dm]) { dayRed[dm] = true; if (!dayEv[dm]) dayEv[dm] = {type: 'memorial', libelle: 'MÉMORIAL'}; } }
       // vacances scolaires (zones A, B, C) : site de l'Éducation nationale, sinon les périodes déjà gardées
       try { await fetchVacances(Y - 1); await fetchVacances(Y); } catch (e) { console.warn('Vacances scolaires hors connexion', e); }
       const VAC = Object.values(store().vacCache || {}).map(p => ({zone: p.zone, s: D(p.s), e: D(p.e)})).filter(p => p.s.getFullYear() <= Y && p.e.getFullYear() >= Y);
