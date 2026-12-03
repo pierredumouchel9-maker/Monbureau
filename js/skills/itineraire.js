@@ -132,6 +132,7 @@ App.registerSkill({
     function current() { const L = store().annees; if (!L.length) return null; return L.find(a => a.id === state.id) || L.find(a => { const s = D(a.debut), e = add(s, 7 * a.semaines.length); return today() >= add(s, -1) && today() < e; }) || L.at(-1); }
 
     function render() {
+      document.querySelectorAll('[data-bulle-itin]').forEach(b => b.remove());
       const L = store().annees.sort((a, b) => a.debut.localeCompare(b.debut)), A = current();
       el.innerHTML = `<div class="page-head"><div><h1>🗓️ Itinéraire</h1><p>Planning de l’année de service, semaine par semaine. Déplacez une ligne avec ↑ ↓ : les dates suivent.</p></div>
         <div class="row" style="flex-wrap:wrap"><button class="btn" id="iImp">Importer un fichier Excel</button><button class="btn" id="iLet" title="Reprendre la lettre au CCA de Publipostage.xlsm">Importer ma lettre au CCA</button><button class="btn" id="iS302" title="Formulaire S-302 officiel (PDF à remplir)">${s302Doc() ? 'S-302 officiel ✓' : 'Importer le S-302 officiel'}</button>${A ? '<button class="btn" id="iLot">S-302 en lot</button>' : ''}<button class="btn primary" id="iNew">Nouvelle année de service</button>${A ? '<button class="btn" id="iPdf">PDF</button><button class="btn" id="iCal" title="Calendrier de l’année civile : 12 mois, un jour par ligne, les semaines en blocs de couleur">Calendrier PDF</button>' : ''}</div></div>
@@ -218,6 +219,7 @@ App.registerSkill({
       if (api.$('#iPdf', el)) api.$('#iPdf', el).onclick = async () => { try { api.download(`Itinéraire ${A.titre}.pdf`, await pdf(A)); } catch (e) { api.toast('PDF impossible : ' + e.message, 'error'); } };
       for (const tr of api.$$('tr[data-i]', el)) {
         const r = A.semaines[+tr.dataset.i];
+        if (isV(r.type) && r.asm) { tr.addEventListener('mouseenter', () => montrerBulle(tr, r)); tr.addEventListener('mouseleave', fermerBulle); }
         for (const inp of api.$$('[data-f]', tr)) inp.onchange = () => {
           const f = inp.dataset.f; r[f] = inp.value.trim();
           if (f === 'libelle') { r.asm = asmOf(r.libelle); r.type = typeOf(r.libelle); const m = /(\d+)\s*min/.exec(r.libelle); if (m && !r.note) r.note = m[0]; }
@@ -288,6 +290,28 @@ App.registerSkill({
     function ccaOf(asm) {
       const p = api.data.persons.find(x => ckey(x.assemblee || '') === ckey(asm) && (x.resp || []).includes('CCA'));
       return p ? `frère ${p.prenom || ''} ${titleCase(p.nom)}`.replace(/\s+/g, ' ').trim() : '';
+    }
+    // Comité de l'assemblée visitée : coordinateur (CCA) et secrétaire, d'après l'annuaire
+    const respOf = (asm, role) => api.data.persons.find(x => ckey(x.assemblee || '') === ckey(asm) && (x.resp || []).includes(role));
+    let bulle = null, bulleT = null;
+    function fermerBulle() { clearTimeout(bulleT); bulleT = setTimeout(() => { bulle?.remove(); bulle = null; }, 250); }
+    function montrerBulle(tr, r) {
+      clearTimeout(bulleT);
+      bulleT = setTimeout(() => {
+        bulle?.remove();
+        const ligne = (role, lib) => { const p = respOf(r.asm, role); if (!p) return `<div class="small"><strong>${lib}</strong> : <span class="muted">non renseigné dans l’annuaire</span></div>`;
+          const tel = p.telephone || p.fixe || '';
+          return `<div style="margin:4px 0"><div class="small muted">${lib}</div><div><strong>${api.esc(`${p.prenom || ''} ${(p.nom || '').toUpperCase()}`.trim())}</strong></div>
+            <div class="small">${tel ? `<a href="tel:${api.esc(tel.replace(/[^+\d]/g, ''))}">${api.esc(tel)}</a>` : ''}${tel && p.email ? ' · ' : ''}${p.email ? `<a href="mailto:${api.esc(p.email)}">${api.esc(p.email)}</a>` : ''}</div></div>`; };
+        bulle = document.createElement('div'); bulle.dataset.bulleItin = '1';
+        bulle.style.cssText = 'position:fixed;z-index:50;background:var(--card,#fff);color:inherit;border:1px solid var(--line,#dde);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.16);padding:8px 12px;min-width:220px;max-width:340px';
+        bulle.innerHTML = `<div style="font-weight:600;margin-bottom:2px">${api.esc(r.asm)}</div>${ligne('CCA', 'Coordinateur (CCA)')}${ligne('Secrétaire', 'Secrétaire')}`;
+        document.body.appendChild(bulle);
+        const c = (api.$('[data-f="libelle"]', tr) || tr).getBoundingClientRect(), h = bulle.offsetHeight;
+        bulle.style.left = Math.min(c.right + 8, innerWidth - bulle.offsetWidth - 8) + 'px';
+        bulle.style.top = Math.max(8, Math.min(c.top - 4, innerHeight - h - 8)) + 'px';
+        bulle.addEventListener('mouseenter', () => clearTimeout(bulleT)); bulle.addEventListener('mouseleave', fermerBulle);
+      }, 350);
     }
     const visiteCtx = (r, w) => ({assemblee: r.asm || r.libelle, coordinateur: r.cca || ccaOf(r.asm) || 'frère …', semaine: semaineTexte(w.s, w.e), debut: w.s.toLocaleDateString('fr-FR'), fin: w.e.toLocaleDateString('fr-FR')});
     const TPL = {
