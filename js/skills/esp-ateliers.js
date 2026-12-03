@@ -415,12 +415,18 @@ App.espAteliers = (() => {
     return best;
   }
   function rotNettoyage(E, C, garder) {
-    const R = rot(E, C).net, P = participants(E, C), ids = P.map(p => p.id), inf = Object.fromEntries(P.map(p => [p.id, {s: X().soeur(p) ? 1 : 0, y: annees(p) ?? 3}]));
+    const R = rot(E, C).net, P = participants(E, C).filter(p => !(R.ageMax && age(p) != null && age(p) >= R.ageMax)), ids = P.map(p => p.id);
+    const inf = Object.fromEntries(P.map(p => [p.id, {s: X().soeur(p) ? 1 : 0, y: annees(p) ?? 3, a: age(p)}]));
+    const ages = P.map(p => age(p)).filter(v => v != null), moy = ages.length ? ages.reduce((t, v) => t + v, 0) / ages.length : null;
     const slots = R.jours.flatMap(j => Array.from({length: R.n}, (_, k) => ({j, k}))), cur = slots.map(sl => R.a[sl.j]?.[sl.k] || '');
     const fixe = cur.map(v => garder && ids.includes(v)), tgt = slots.length / (ids.length || 1);
     const score = x => { let sc = 0; const cnt = {};
       R.jours.forEach((j, d) => { const o = x.slice(d * R.n, d * R.n + R.n); const f = o.filter(id => inf[id] && !inf[id].s).length;
-        sc += Math.abs(f - (o.length - f)) * 8; o.forEach((id, k) => { if (o.indexOf(id) !== k) sc += 1e5; cnt[id] = (cnt[id] || 0) + 1; }); });
+        sc += Math.abs(f - (o.length - f)) * 8; o.forEach((id, k) => { if (o.indexOf(id) !== k) sc += 1e5; cnt[id] = (cnt[id] || 0) + 1; });
+        // âge : des équipes de même âge moyen, pas plus de deux pionniers de 70 ans ou plus ensemble
+        const ag = o.map(id => inf[id]?.a).filter(v => v != null);
+        if (moy != null && ag.length) sc += Math.abs(ag.reduce((t, v) => t + v, 0) / ag.length - moy) * 1.5;
+        const ainés = ag.filter(v => v >= 70).length; if (ainés > 2) sc += (ainés - 2) * 60; });
       for (const id of ids) { const c = cnt[id] || 0; sc += (c - tgt) ** 2 * 120; if (!c) sc += 400; } return sc; };
     const y = recuit(cur, fixe, ids, score);
     R.jours.forEach((j, d) => { R.a[j] = y.slice(d * R.n, d * R.n + R.n); });
@@ -452,12 +458,13 @@ App.espAteliers = (() => {
     const X0 = X(), r = rot(E, C), N0 = r.net, M0 = r.mic, el = id => E.eleves.find(p => p.id === id), c = rotCompte(E, C), fr = P.filter(p => !X0.soeur(p));
     const opt = (sel, liste, k) => `<option value="">—</option>${[...liste].sort((a, b) => (c[a.id]?.[k] || 0) - (c[b.id]?.[k] || 0) || a.nom.localeCompare(b.nom, 'fr')).map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${api.esc(X0.nomOf(p))} (${c[p.id]?.[k] || 0})</option>`).join('')}${sel && !liste.some(p => p.id === sel) ? `<option value="${sel}" selected>⚠ ${api.esc(X0.nomOf(el(sel) || {prenom: '?', nom: ''}))}</option>` : ''}`;
     const date = j => { const d = dateAt(C, j); return d ? `<div class="small muted" style="font-weight:400">${X0.court(d).slice(0, 5)}</div>` : ''; };
-    const jamais = P.filter(p => !c[p.id]?.n).length, frSans = fr.filter(p => !c[p.id]?.m).length;
+    const jamais = P.filter(p => !c[p.id]?.n && !(N0.ageMax && age(p) != null && age(p) >= N0.ageMax)).length, frSans = fr.filter(p => !c[p.id]?.m).length;
     return `<div class="card stack" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Rotations : nettoyage de la salle et micros</strong>
         <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="rComp" title="Remplit les places vides et celles des absents ; garde vos choix">Compléter</button><button class="btn primary" id="rAuto">↻ Tout répartir</button><button class="btn" id="rPdf">Rotations (PDF)</button></div></div>
-      <p class="small muted" style="margin:0">Nettoyage : une équipe par jour, frères et sœurs mêlés, chacun au moins une fois ; ★ = référent de l’équipe (à consulter pour le nettoyage), le plus ancien dans le service. Micros : deux frères par demi-journée, chacun autant de fois que possible, jamais deux fois le même jour. Entre parenthèses : nombre de fois déjà prévu.</p>
+      <p class="small muted" style="margin:0">Nettoyage : une équipe par jour, frères et sœurs mêlés, âges répartis (pas plus de deux pionniers de 70 ans ou plus ensemble), chacun au moins une fois ; ★ = référent de l’équipe (à consulter pour le nettoyage), le plus ancien dans le service. Micros : deux frères par demi-journée, chacun autant de fois que possible, jamais deux fois le même jour. Entre parenthèses : nombre de fois déjà prévu.</p>
       <div class="row" style="gap:14px;flex-wrap:wrap;align-items:end">
         <label class="field" style="margin:0"><span>Nettoyage : personnes par jour</span><input type="number" id="rNn" min="1" max="12" value="${N0.n}" style="width:80px"></label>
+        <label class="field" style="margin:0"><span>Dispensés du nettoyage à partir de</span><span class="row small" style="gap:4px"><input type="number" id="rAge" min="50" max="100" value="${N0.ageMax || ''}" placeholder="—" style="width:70px"> ans</span></label>
         <label class="field" style="margin:0"><span>Jours de nettoyage</span><span class="row small" style="gap:6px">${JN.map(j => `<label class="row"><input type="checkbox" data-rjn="${j}" ${N0.jours.includes(j) ? 'checked' : ''}> ${j.slice(0, 3)}.</label>`).join('')}</span></label>
         <label class="field" style="margin:0"><span>Micros : frères par demi-journée</span><input type="number" id="rMn" min="1" max="4" value="${M0.n}" style="width:80px"></label>
         <label class="field" style="margin:0"><span>Jours des micros</span><span class="row small" style="gap:6px">${JN.map(j => `<label class="row"><input type="checkbox" data-rjm="${j}" ${M0.jours.includes(j) ? 'checked' : ''}> ${j.slice(0, 3)}.</label>`).join('')}</span></label></div>
@@ -479,6 +486,7 @@ App.espAteliers = (() => {
       rotNettoyage(E, C, false); rotMicros(E, C, false); save(); api.toast('Rotations faites : chaque place reste modifiable.'); draw(); }));
     api.$('#rComp', el)?.addEventListener('click', e => busy(e.target, () => { rotNettoyage(E, C, true); rotMicros(E, C, true); save(); draw(); }));
     api.$('#rNn', el)?.addEventListener('change', e => { r.net.n = Math.max(1, +e.target.value || 5); save(); draw(); });
+    api.$('#rAge', el)?.addEventListener('change', e => { const v = +e.target.value; if (v) r.net.ageMax = v; else delete r.net.ageMax; save(); draw(); });
     api.$('#rMn', el)?.addEventListener('change', e => { r.mic.n = Math.max(1, +e.target.value || 2); save(); draw(); });
     for (const b of api.$$('[data-rjn]', el)) b.addEventListener('change', () => { r.net.jours = JN.filter(j => api.$(`[data-rjn="${j}"]`, el).checked); save(); draw(); });
     for (const b of api.$$('[data-rjm]', el)) b.addEventListener('change', () => { r.mic.jours = JN.filter(j => api.$(`[data-rjm="${j}"]`, el).checked); save(); draw(); });
@@ -517,6 +525,181 @@ App.espAteliers = (() => {
     return doc.save();
   }
 
+  /* ---------- Répétitions des ateliers (Zoom) : programme à transmettre aux pionniers ----------
+     Pour chaque atelier : date, heures, formateur (celui de l'atelier) ; les identifiants Zoom restent dans le coffre :
+     chaque formateur est relié à une fiche Zoom du coffre, lue seulement au moment de faire le PDF. */
+  const REP0 = {titre: 'Répétitions', salut: 'Cher pionnier,', intro: 'Tu as reçu une attribution de devoir à présenter dans le cadre des ateliers de cette École. Il est prévu que ces démonstrations soient répétées sur Zoom, selon le programme ci-dessous.', fin: 'En cas d’empêchement, merci de contacter directement (selon l’atelier) :'};
+  const repOf = (E, C) => { const a = attrib(E, C); a.rep ??= {}; a.rep.at ??= {}; a.rep.zoom ??= {}; return a.rep; };
+  const repTxt = E => ({...REP0, ...(data(E).repTxt || {})});
+  const minutes = s => { const m = /(\d+)\s*min/.exec(String(s || '')); return m ? +m[1] : 0; };
+  const hm = v => { const [h, m] = String(v || '').split(':').map(Number); return isNaN(h) ? null : h * 60 + (m || 0); };
+  const hmTxt = n => `${Math.floor(n / 60)}h${String(n % 60).padStart(2, '0')}`;
+  const dureeRep = (E, at) => Math.max(10, Math.ceil(prog(E).filter(d => d.at === at).reduce((t, d) => t + minutes(d.duree), 0) * 2 / 10) * 10);
+  const numDevoir = d => (/(\d+)/.exec(d.devoir || '') || [])[1] || '';
+  const nomForm = f => String(f || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  const persForm = f => { const s = X().splitNom(nomForm(f)); return s.nom ? api.data.persons.find(p => X().sameNom(s, p)) : null; };
+  const prenomForm = f => persForm(f)?.prenom || X().splitNom(nomForm(f)).prenom || nomForm(f);
+  function repHtml(E, C) {
+    const pr = prog(E); if (!pr.length) return '';
+    const R = repOf(E, C), ats = [...new Set(pr.map(d => d.at))].sort((a, b) => a - b), F = (C.formateurs || []).map((f, i) => [f, i]).filter(([f]) => f);
+    const zooms = api.vault.isOpen ? api.vault.entries.filter(v => v.categorie === 'Zoom') : null;
+    return `<div class="card stack" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Répétitions des ateliers (Zoom)</strong>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="pTxt">Modifier le texte</button><button class="btn primary" id="pPdf">Programme des répétitions (PDF)</button><button class="btn" id="pMail" title="Préparer le mail à tous les participants (rien ne part sans vous)">✉ Aux participants</button></div></div>
+      <p class="small muted" style="margin:0">Une lettre pour tous les pionniers de la classe : pour chaque atelier, les devoirs, le formateur, le jour et l’heure de la répétition, la réunion Zoom du formateur ; puis qui contacter en cas d’empêchement. Durée proposée : le double de la durée des démonstrations.</p>
+      <div class="table-wrap"><table class="list zebra"><thead><tr><th>Atelier</th><th>Formateur</th><th>Date</th><th>De</th><th>À</th></tr></thead><tbody>
+        ${ats.map(at => { const x = R.at[at] || {}, ds = pr.filter(d => d.at === at), fi = formIdx(E, C, at), f = (C.formateurs || [])[fi], deb = hm(x.debut), finAuto = deb != null ? hmTxt(deb + dureeRep(E, at)) : '';
+          return `<tr data-rat="${at}"><td style="${FOND[fi] ? 'background:' + FOND[fi] : ''}"><strong>Atelier ${at}</strong> <span class="small muted">devoirs n°${numDevoir(ds[0])} à ${numDevoir(ds.at(-1))}</span></td><td style="${FOND[fi] ? 'background:' + FOND[fi] : ''}">${f ? api.esc(nomForm(f)) : '<span class="muted">—</span>'}</td>
+            <td><input type="date" data-rk="date" value="${x.date || ''}"></td><td><input type="time" data-rk="debut" value="${x.debut || ''}"></td><td><input type="time" data-rk="fin" value="${x.fin || ''}" placeholder="${finAuto}" title="${finAuto ? 'Proposé : ' + finAuto : ''}"></td></tr>`; }).join('')}</tbody></table></div>
+      <div class="stack" style="gap:6px"><span class="small"><strong>Réunion Zoom de chaque formateur</strong> <span class="muted">(fiches « Zoom » du coffre : les codes ne sont lus qu’au moment du PDF)</span></span>
+        ${F.length ? F.map(([f, i]) => { const z = R.zoom[i]; return `<div class="row small" style="gap:8px;flex-wrap:wrap"><span style="min-width:180px;${FOND[i] ? 'background:' + FONDH[i] + ';padding:2px 6px;border-radius:4px' : ''}">${api.esc(nomForm(f))}</span>
+          ${zooms ? `<select data-zf="${i}" style="width:auto"><option value="">— choisir une fiche Zoom —</option>${zooms.map(v => `<option value="${v.id}" ${z?.id === v.id ? 'selected' : ''}>${api.esc(v.titre)}</option>`).join('')}</select>${!zooms.length ? '<span class="muted">aucune fiche « Zoom » dans le coffre</span>' : ''}`
+            : `<span>${z?.titre ? '🔐 ' + api.esc(z.titre) : '<span class="muted">aucune fiche choisie</span>'}</span>`}</div>`; }).join('') + (zooms ? '' : '<div><button class="btn" id="pVault">Ouvrir le coffre pour choisir les fiches Zoom</button></div>') : '<span class="small muted">Indiquez les formateurs de la classe (onglet « Classes et invitations »).</span>'}</div></div>`;
+  }
+  async function ouvrirCoffre() {
+    if (api.vault.isOpen) return true;
+    const pw = await api.askPassword('Coffre', 'Les identifiants Zoom sont dans le coffre : saisissez le mot de passe maître pour les lire.'); if (!pw) return false;
+    try { await api.vault.open(pw); return true; } catch (e) { api.toast('Mot de passe incorrect.', 'error'); return false; }
+  }
+  async function repPdf(E, C) {
+    const pr = prog(E), R = repOf(E, C), T0 = repTxt(E), ats = [...new Set(pr.map(d => d.at))].sort((a, b) => a - b);
+    if (Object.values(R.zoom).some(z => z?.id) && !await ouvrirCoffre()) throw new Error('coffre fermé');
+    const {PDFDocument, StandardFonts, rgb} = window.PDFLib, doc = await PDFDocument.create(), Rf = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
+    const T = s => App.pdf.clean(String(s ?? '')), W = 595.28, Hh = 841.89, M = 64, page = doc.addPage([W, Hh]), ink = rgb(.1, .1, .12);
+    const wrap = (s, f, sz, w) => { const out = []; let l = ''; for (const m of T(s).split(' ')) { const t = l ? l + ' ' + m : m; if (l && f.widthOfTextAtSize(t, sz) > w) { out.push(l); l = m; } else l = t; } out.push(l); return out; };
+    let y = Hh - M;
+    const ligne = (t, f = Rf, sz = 11.5, dy = 16) => { for (const l of wrap(t, f, sz, W - 2 * M)) { page.drawText(l, {x: M, y: y - sz, size: sz, font: f, color: ink}); y -= dy; } };
+    const tw = B.widthOfTextAtSize(T(T0.titre), 18); page.drawText(T(T0.titre), {x: (W - tw) / 2, y: y - 18, size: 18, font: B, color: ink}); y -= 44;
+    ligne(champs(T0.salut)); y -= 8; ligne(champs(T0.intro)); y -= 14;
+    const contacts = new Map();
+    for (const at of ats) {
+      const ds = pr.filter(d => d.at === at), x = R.at[at] || {}, fi = formIdx(E, C, at), f = (C.formateurs || [])[fi], z = R.zoom[fi], v = z?.id ? api.vault.entries.find(e => e.id === z.id) : null;
+      const deb = hm(x.debut), fin = x.fin ? hm(x.fin) : deb != null ? deb + dureeRep(E, at) : null;
+      if (f) contacts.set(fi, f);
+      ligne(`ATELIER ${at} (devoirs n°${numDevoir(ds[0])} à ${numDevoir(ds.at(-1))})${f ? ' — avec ' + prenomForm(f) : ''}`, B, 12, 17);
+      ligne(`${x.date ? X().longDate(x.date).replace(/^./, c => c.toUpperCase()) : 'Date à préciser'}${deb != null ? `, de ${hmTxt(deb)} à ${hmTxt(fin)}` : ''}.`, B, 12, 17);
+      if (v) ligne(`ID de réunion Zoom : ${v.identifiant || '—'}     Mot de passe : ${v.secret || '—'}`, Rf, 11, 16);
+      y -= 14;
+    }
+    y -= 6; ligne(champs(T0.fin), B, 11.5, 16);
+    const cs = [...contacts.values()].map(f => { const p = persForm(f); return `${prenomForm(f)}${p?.telephone ? ' (' + p.telephone + ')' : ''}`; });
+    if (cs.length) ligne(cs.join(' ou '), B, 11.5, 16);
+    return doc.save();
+  }
+  async function repEdit(E) {
+    const L = repTxt(E), v = k => api.esc(L[k] ?? '');
+    const r = await api.modal({title: 'Programme des répétitions', wide: true, body: `<form class="stack" onsubmit="return false">
+      <label class="field"><span>Titre</span><input type="text" name="titre" value="${v('titre')}"></label><label class="field"><span>Salutation</span><input type="text" name="salut" value="${v('salut')}"></label>
+      <label class="field"><span>Introduction</span><textarea name="intro" rows="3">${v('intro')}</textarea></label>
+      <p class="small muted" style="margin:0">Puis, pour chaque atelier : devoirs, formateur, jour et heures, réunion Zoom.</p>
+      <label class="field"><span>Avant les contacts des formateurs</span><input type="text" name="fin" value="${v('fin')}"></label></form>`,
+      actions: [{label: 'Annuler', value: null}, {label: 'Texte d’origine', value: 'reset'}, {label: 'Enregistrer', kind: 'primary', onClick: b => { const f = api.$('form', b), o = {}; for (const k of ['titre', 'salut', 'intro', 'fin']) o[k] = f[k].value.trim(); return o; }}]});
+    if (!r) return false; data(E).repTxt = r === 'reset' ? {} : r; api.save(); return true;
+  }
+  function repBind(el, E, C, draw, busy) {
+    const R = repOf(E, C), save = () => api.save();
+    for (const tr of api.$$('tr[data-rat]', el)) for (const i of api.$$('[data-rk]', tr)) i.addEventListener('change', e => { (R.at[tr.dataset.rat] ??= {})[i.dataset.rk] = e.target.value; save(); if (i.dataset.rk === 'debut') draw(); });
+    for (const s of api.$$('[data-zf]', el)) s.addEventListener('change', e => { const v = api.vault.entries.find(x => x.id === e.target.value); if (v) R.zoom[s.dataset.zf] = {id: v.id, titre: v.titre}; else delete R.zoom[s.dataset.zf]; save(); });
+    api.$('#pVault', el)?.addEventListener('click', async () => { if (await ouvrirCoffre()) draw(); });
+    api.$('#pTxt', el)?.addEventListener('click', async () => { if (await repEdit(E)) draw(); });
+    const nom = () => App.pdf.fileName(`ESP ${E.annee || ''} - ${X().libC(C)} - répétitions des ateliers`) + '.pdf';
+    api.$('#pPdf', el)?.addEventListener('click', e => busy(e.target, async () => { try { api.download(nom(), new Blob([await repPdf(E, C)], {type: 'application/pdf'})); } catch (err) { if (err.message !== 'coffre fermé') api.toast('PDF impossible : ' + err.message, 'error'); } }));
+    api.$('#pMail', el)?.addEventListener('click', async () => {
+      let bytes; try { bytes = await repPdf(E, C); } catch (err) { return; }
+      const P = participants(E, C).filter(p => X().mail(p)), blob = new Blob([bytes], {type: 'application/pdf'}), file = new File([blob], nom(), {type: 'application/pdf'});
+      const canShare = !!(navigator.canShare && navigator.canShare({files: [file]}));
+      const subj = `École pour le service de pionnier — répétitions des ateliers`, body = `Bonjour,\n\nTu trouveras ci-joint le programme des répétitions des ateliers sur Zoom.\n\nFraternellement,\n${champs('{{exp_prenom}} {{exp_nom}}')}`;
+      await api.modal({title: 'Envoyer le programme des répétitions', wide: true, body: `<p class="small muted" style="margin-top:0">📕 <strong>${api.esc(nom())}</strong> · ${P.length} destinataire${P.length > 1 ? 's' : ''} (en copie cachée)</p>
+        <label class="field"><span>Objet</span><input type="text" id="mSubj" value="${api.esc(subj)}"></label><label class="field"><span>Message</span><textarea id="mBody" rows="6">${api.esc(body)}</textarea></label>
+        <p class="small muted" style="margin:6px 0 0">Rien ne part sans vous. ${canShare ? '« Partager » ouvre Mail ou Gmail avec le PDF joint ; les adresses sont copiées : collez-les en copie cachée. ' : ''}« Ouvrir la messagerie » prépare le mail (adresses en copie cachée) et télécharge le PDF, à joindre.</p>`,
+        actions: [{label: 'Annuler', value: null},
+          {label: 'Ouvrir la messagerie', onClick: b => { api.download(nom(), blob); const s1 = api.$('#mSubj', b).value, b1 = api.$('#mBody', b).value; setTimeout(() => location.href = `mailto:?bcc=${P.map(p => encodeURIComponent(X().mail(p))).join(',')}&subject=${encodeURIComponent(s1)}&body=${encodeURIComponent(b1)}`, 600); return 'ok'; }},
+          ...(canShare ? [{label: 'Partager avec la pièce jointe', kind: 'primary', onClick: async b => { try { await navigator.clipboard?.writeText(P.map(p => X().mail(p)).join(', ')); } catch (e) { /* rien */ } try { await navigator.share({files: [file], title: api.$('#mSubj', b).value, text: api.$('#mBody', b).value}); return 'ok'; } catch (e) { return false; } }}] : [])]});
+    });
+  }
+
+  /* ---------- Programme des cours : prières et sono/vidéo ----------
+     Le programme vierge (Word) de l'utilisateur est importé une fois et gardé chiffré ; il ressort complété :
+     « Cantique … et prière » devient « Cantique … / Prière : … / Sono/vidéo : … », une ligne « Prière : … » s'ajoute
+     avant la pause du repas, « Formateur A / B » prend le nom des formateurs de la classe. */
+  const prgOf = (E, C) => { const a = attrib(E, C); a.prg ??= {}; return a.prg; };
+  function prgProposer(E, C) {
+    const G = prgOf(E, C), X0 = X(), fr = participants(E, C).filter(p => !X0.soeur(p)), mic = rot(E, C).mic;
+    const rang = p => ({Ancien: 0, Assistant: 1})[X0.fonction(p)] ?? 2;
+    const pris = new Map(); for (const j of JN) for (const k of ['p1', 'p2']) { const v = G[j]?.[k]; if (v) pris.set(v, (pris.get(v) || 0) + 1); }
+    const P = api.data.settings.profil || {}, moi = [P.prenom, (P.nom || '').toUpperCase()].filter(Boolean).join(' ');
+    if (moi && !G.Lundi?.p1) (G.Lundi ??= {}).p1 = moi;   // première prière : le responsable de circonscription
+    for (const k of ['p1', 'p2']) for (const j of JN) {
+      if (G[j]?.[k]) continue;
+      const c = fr.filter(p => ![G[j]?.p1, G[j]?.p2].includes(X0.nomOf(p))).sort((a, b) => (pris.get(X0.nomOf(a)) || 0) - (pris.get(X0.nomOf(b)) || 0) || rang(a) - rang(b) || Math.random() - .5)[0];
+      if (c) { (G[j] ??= {})[k] = X0.nomOf(c); pris.set(X0.nomOf(c), (pris.get(X0.nomOf(c)) || 0) + 1); }
+    }
+    // sono/vidéo : deux jeunes frères en alternance, pas le jour où ils passent les micros
+    const jeunes = [...fr].sort((a, b) => (age(a) ?? 99) - (age(b) ?? 99));
+    const surMicros = (p, j) => ['m', 'a'].some(h => (mic.a[j + '|' + h] || []).includes(p.id));
+    JN.forEach((j, i) => { if (G[j]?.s) return; const ordre = [jeunes[i % 2], jeunes[(i + 1) % 2], ...jeunes.slice(2)].filter(Boolean);
+      const c = ordre.find(p => !surMicros(p, j) && ![G[j]?.p1, G[j]?.p2].includes(X0.nomOf(p))) || ordre[0]; if (c) (G[j] ??= {}).s = X0.nomOf(c); });
+  }
+  function prgHtml(E, C) {
+    const P = participants(E, C); if (!P.length) return '';
+    const G = prgOf(E, C), X0 = X(), D = data(E), noms = [...new Set([...P.filter(p => !X0.soeur(p)).map(p => X0.nomOf(p)), ...(C.formateurs || []).filter(Boolean).map(nomForm)])];
+    const date = j => { const d = dateAt(C, j); return d ? `<div class="small muted" style="font-weight:400">${X0.court(d).slice(0, 5)}</div>` : ''; };
+    const inp = (j, k) => `<input type="text" data-pg="${j}|${k}" list="pgL" value="${api.esc(G[j]?.[k] || '')}" style="width:100%;min-width:130px">`;
+    return `<div class="card stack" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Programme des cours : prières et sono/vidéo</strong>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="gProp" title="Remplit les cases vides">Proposer</button><button class="btn" id="gImp">${D.prgDoc ? 'Remplacer le programme vierge…' : 'Importer le programme vierge (Word)…'}</button><button class="btn primary" id="gDocx" ${D.prgDoc ? '' : 'disabled'}>Programme complété (Word)</button></div></div>
+      <p class="small muted" style="margin:0">Prière du matin (après le cantique), prière avant le repas et sono/vidéo de chaque jour. « Proposer » : la première prière pour vous, puis les frères de la classe à tour de rôle (anciens et assistants d’abord), et pour la sono deux jeunes frères en alternance, jamais le jour où ils passent les micros. Chaque case reste libre (un frère de l’assemblée locale, par exemple).${D.prgDoc ? '' : ' Importez d’abord le programme vierge des cours (Word) : il ressortira complété, avec le nom des formateurs.'}</p>
+      <datalist id="pgL">${noms.map(n => `<option value="${api.esc(n)}">`).join('')}</datalist>
+      <div class="table-wrap"><table class="list zebra"><thead><tr><th></th>${JN.map(j => `<th>${j}${date(j)}</th>`).join('')}</tr></thead><tbody>
+        <tr><td class="small"><strong>Prière</strong><div class="muted">après le cantique</div></td>${JN.map(j => `<td>${inp(j, 'p1')}</td>`).join('')}</tr>
+        <tr><td class="small"><strong>Prière</strong><div class="muted">avant le repas</div></td>${JN.map(j => `<td>${inp(j, 'p2')}</td>`).join('')}</tr>
+        <tr><td class="small"><strong>Sono / vidéo</strong></td>${JN.map(j => `<td>${inp(j, 's')}</td>`).join('')}</tr></tbody></table></div></div>`;
+  }
+  async function prgDocx(E, C) {
+    const blob = await api.docs.blob(data(E).prgDoc); if (!blob) throw new Error('Le programme vierge n’est plus disponible : importez-le de nouveau.');
+    const G = prgOf(E, C), z = await App.files.unzip(await blob.arrayBuffer()); let x = await z.text('word/document.xml');
+    const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const txt = s => (s.match(/<w:t(?:\s[^>]*)?>[^<]*<\/w:t>/g) || []).map(t => t.replace(/<[^>]+>/g, '')).join('').replace(/&amp;/g, '&').replace(/ /g, ' ');
+    const cells = r => r.match(/<w:tc>[\s\S]*?<\/w:tc>/g) || [], paras = c => c.match(/<w:p[ >][\s\S]*?<\/w:p>/g) || [];
+    const sansIds = s => s.replace(/\s+w14:(?:paraId|textId)="[^"]*"/g, '');
+    const rows = x.match(/<w:tr[ >][\s\S]*?<\/w:tr>/g) || [];
+    const head = rows.find(r => /Lundi/.test(txt(r)) && /Mardi/.test(txt(r))); if (!head) throw new Error('jours de la semaine introuvables dans le programme');
+    const jours = cells(head).map(c => (JN.find(j => api.norm(txt(c)).includes(api.norm(j))) || ''));
+    const para = (p0, t, after = 40) => { const pPr = ((/<w:pPr>[\s\S]*?<\/w:pPr>/.exec(p0) || ['<w:pPr></w:pPr>'])[0]).replace(/<w:spacing[^>]*\/>/, '').replace('<w:pPr>', `<w:pPr><w:spacing w:before="0" w:after="${after}"/>`);
+      const rPr = (/<w:r\b[^>]*>\s*(<w:rPr>[\s\S]*?<\/w:rPr>)/.exec(p0) || [, ''])[1]; return `<w:p>${pPr}<w:r>${rPr}<w:t xml:space="preserve">${esc(t)}</w:t></w:r></w:p>`; };
+    const cant = rows.find(r => /Cantique/.test(txt(r)));
+    if (cant) {
+      let k = 0; const nv = cant.replace(/<w:tc>[\s\S]*?<\/w:tc>/g, c => { const j = jours[k++], g = G[j] || {}; if (!j) return c;
+        let c2 = c.replace(/(<w:t(?:\s[^>]*)?>)([^<]*)(<\/w:t>)/g, (m, a, t, b) => a + t.replace(/\s*et\s+prière\s*/i, '') + b);
+        const p0 = paras(c2)[0] || ''; const add = [g.p1 && `Prière : ${g.p1}`, g.s && `Sono/vidéo : ${g.s}`].filter(Boolean);
+        return add.length ? c2.replace(/<\/w:tc>$/, add.map((t, i) => para(p0, t, i === add.length - 1 ? 120 : 20)).join('') + '</w:tc>') : c2; });
+      x = x.replace(cant, nv);
+      const pause = rows.find(r => /pause pour le repas/i.test(txt(r)));
+      if (pause && JN.some(j => G[j]?.p2)) {
+        let k2 = 0; const ligne = sansIds(cant.replace(/<w:tc>[\s\S]*?<\/w:tc>/g, c => { const j = jours[k2++], p0 = paras(c)[0] || '', tcPr = (/<w:tcPr>[\s\S]*?<\/w:tcPr>/.exec(c) || [''])[0];
+          return `<w:tc>${tcPr}${G[j]?.p2 ? para(p0, `Prière : ${G[j].p2}`, 60).replace('w:before="0"', 'w:before="60"') : para(p0, '', 60)}</w:tc>`; }));
+        x = x.replace(pause, ligne + pause);
+      }
+    }
+    // « Formateur A / B » : nom des formateurs de la classe
+    x = x.replace(/<w:p[ >][\s\S]*?<\/w:p>/g, p => { const m = /^Formateur\s*([AB])$/i.exec(txt(p).trim()); if (!m) return p; const f = nomForm((C.formateurs || [])[m[1].toUpperCase() === 'A' ? 0 : 1]); if (!f) return p;
+      const runs = p.match(/<w:r\b[^>]*>[\s\S]*?<\/w:r>/g) || []; if (!runs.length) return p;
+      return p.replace(runs[0], runs[0].replace(/<w:t(\s[^>]*)?>[^<]*<\/w:t>/, `<w:t xml:space="preserve">${esc(f)}</w:t>`)).replace(new RegExp(runs.slice(1).map(r => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '(?!)', 'g'), ''); });
+    const entries = []; for (const name of z.names) entries.push({name, bytes: name === 'word/document.xml' ? new TextEncoder().encode(x) : await z.bytes(name)});
+    return App.files.zip(entries);
+  }
+  function prgBind(el, E, C, draw, busy) {
+    const G = prgOf(E, C), save = () => api.save();
+    for (const i of api.$$('[data-pg]', el)) i.addEventListener('change', e => { const [j, k] = i.dataset.pg.split('|'); (G[j] ??= {})[k] = e.target.value.trim(); save(); });
+    api.$('#gProp', el)?.addEventListener('click', () => { prgProposer(E, C); save(); draw(); });
+    api.$('#gImp', el)?.addEventListener('click', async () => {
+      const file = await api.pickFile('.docx'); if (!file) return;
+      try { const D = data(E), old = D.prgDoc; D.prgDoc = await api.docs.add(file, {module: 'esp', kind: 'esp-programme'});
+        if (old && !App.esp.store().ecoles.some(e => e !== E && e.at?.prgDoc === old)) { try { await api.docs.remove(old); } catch (err) { /* rien */ } }
+        save(); api.toast('Programme vierge importé et gardé, chiffré, dans l’application : vous pouvez supprimer le fichier de votre ordinateur.'); draw(); }
+      catch (err) { api.toast('Import impossible : ' + err.message, 'error'); }
+    });
+    api.$('#gDocx', el)?.addEventListener('click', e => busy(e.target, async () => { try { api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X().libC(C)} - programme des cours`) + '.docx', await prgDocx(E, C)); } catch (err) { api.toast(err.message, 'error'); } }));
+  }
+
   /* ---------- Écran ---------- */
   // Nouvelle école : programme et texte de la lettre repris de l'école précédente (une seule fois)
   function reprendre(E) {
@@ -525,6 +708,8 @@ App.espAteliers = (() => {
     const src = [...X().store().ecoles].filter(e => e !== E && e.at?.prog?.length).sort((a, b) => String(a.annee).localeCompare(String(b.annee))).at(-1); if (!src) return null;
     D.prog = src.at.prog.map(d => ({...d, id: api.uid()}));
     if (!Object.keys(D.lettre).length && src.at.lettre) D.lettre = {...src.at.lettre};
+    if (!D.prgDoc && src.at.prgDoc) D.prgDoc = src.at.prgDoc;
+    if (!D.repTxt && src.at.repTxt) D.repTxt = {...src.at.repTxt};
     api.save(); return src;
   }
   function view(E, st) {
@@ -584,7 +769,7 @@ App.espAteliers = (() => {
 
       <div class="card stack"><strong>Lettres d’attribution</strong>
         <p class="small muted" style="margin:0">Chaque pionnier reçoit ses lettres dans un seul PDF, une page par démonstration (boutons PDF et ✉ du tableau ci-dessus) : jour et date de la classe, leçon, devoir, durée, cadre, instructions, puis les participants avec leur portable et leur mail. ${L.titre ? `Titre : « ${api.esc(L.titre)} ».` : ''}</p>
-        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="aLet">Modifier le texte de la lettre</button><button class="btn primary" id="aZip">Un PDF par pionnier (ZIP)</button><button class="btn" id="aUn">Tout dans un seul PDF (par pionnier)</button><button class="btn" id="aForm" title="Une page par formateur : ses ateliers avec les participants, sans les instructions ; puis le tableau des participations">Feuille des formateurs (PDF)</button></div></div>` : ''}` + rotHtml(E, C);
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="aLet">Modifier le texte de la lettre</button><button class="btn primary" id="aZip">Un PDF par pionnier (ZIP)</button><button class="btn" id="aUn">Tout dans un seul PDF (par pionnier)</button><button class="btn" id="aForm" title="Une page par formateur : ses ateliers avec les participants, sans les instructions ; puis le tableau des participations">Feuille des formateurs (PDF)</button></div></div>` : ''}` + repHtml(E, C) + rotHtml(E, C) + prgHtml(E, C);
   }
 
   function bind(el, E, st, draw) {
@@ -636,8 +821,8 @@ App.espAteliers = (() => {
       api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X0.libC(C)} - lettres des ateliers`) + '.pdf', new Blob([await doc.save()], {type: 'application/pdf'}));
     }));
     api.$('#aForm', el)?.addEventListener('click', e => busy(e.target, async () => api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X0.libC(C)} - ateliers (formateurs)`) + '.pdf', new Blob([await formateursPdf(E, C)], {type: 'application/pdf'}))));
-    rotBind(el, E, C, draw, busy);
+    rotBind(el, E, C, draw, busy); repBind(el, E, C, draw, busy); prgBind(el, E, C, draw, busy);
   }
 
-  return {view, bind, rotNettoyage, rotMicros, rotCompte, rotPdf, importer, attribuer, alertes, compteurs, participants, dateAt, lettrePdf, lettreDoc, formateursPdf, prog, data, regle, couple, nombre};
+  return {view, bind, repPdf, prgDocx, prgProposer, rotNettoyage, rotMicros, rotCompte, rotPdf, importer, attribuer, alertes, compteurs, participants, dateAt, lettrePdf, lettreDoc, formateursPdf, prog, data, regle, couple, nombre};
 })();
