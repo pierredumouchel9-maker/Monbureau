@@ -620,24 +620,25 @@ App.espAteliers = (() => {
   /* ---------- Programme des cours : prières et sono/vidéo ----------
      Le programme vierge (Word) de l'utilisateur est importé une fois et gardé chiffré ; il ressort complété :
      « Cantique … et prière » devient « Cantique … / Prière : … / Sono/vidéo : … », une ligne « Prière : … » s'ajoute
-     avant la pause du repas, « Formateur A / B » prend le nom des formateurs de la classe. */
+     avant la pause du repas, la prière de fin de journée va dans le dernier « Cantique … et prière », « Formateur A / B » prend le nom des formateurs de la classe. */
   const prgOf = (E, C) => { const a = attrib(E, C); a.prg ??= {}; return a.prg; };
   function prgProposer(E, C) {
     const G = prgOf(E, C), X0 = X(), fr = participants(E, C).filter(p => !X0.soeur(p)), mic = rot(E, C).mic;
     const rang = p => ({Ancien: 0, Assistant: 1})[X0.fonction(p)] ?? 2;
-    const pris = new Map(); for (const j of JN) for (const k of ['p1', 'p2']) { const v = G[j]?.[k]; if (v) pris.set(v, (pris.get(v) || 0) + 1); }
+    const pris = new Map(); for (const j of JN) for (const k of ['p1', 'p2', 'p3']) { const v = G[j]?.[k]; if (v) pris.set(v, (pris.get(v) || 0) + 1); }
     const P = api.data.settings.profil || {}, moi = [P.prenom, (P.nom || '').toUpperCase()].filter(Boolean).join(' ');
-    if (moi && !G.Lundi?.p1) (G.Lundi ??= {}).p1 = moi;   // première prière : le responsable de circonscription
-    for (const k of ['p1', 'p2']) for (const j of JN) {
+    if (moi && !G.Lundi?.p1) (G.Lundi ??= {}).p1 = moi;   // première et dernière prière de l'école : le responsable de circonscription
+    if (moi && !G.Samedi?.p3) (G.Samedi ??= {}).p3 = moi;
+    for (const k of ['p1', 'p2', 'p3']) for (const j of JN) {
       if (G[j]?.[k]) continue;
-      const c = fr.filter(p => ![G[j]?.p1, G[j]?.p2].includes(X0.nomOf(p))).sort((a, b) => (pris.get(X0.nomOf(a)) || 0) - (pris.get(X0.nomOf(b)) || 0) || rang(a) - rang(b) || Math.random() - .5)[0];
+      const c = fr.filter(p => ![G[j]?.p1, G[j]?.p2, G[j]?.p3].includes(X0.nomOf(p))).sort((a, b) => (pris.get(X0.nomOf(a)) || 0) - (pris.get(X0.nomOf(b)) || 0) || rang(a) - rang(b) || Math.random() - .5)[0];
       if (c) { (G[j] ??= {})[k] = X0.nomOf(c); pris.set(X0.nomOf(c), (pris.get(X0.nomOf(c)) || 0) + 1); }
     }
     // sono/vidéo : deux jeunes frères en alternance, pas le jour où ils passent les micros
     const jeunes = [...fr].sort((a, b) => (age(a) ?? 99) - (age(b) ?? 99));
     const surMicros = (p, j) => ['m', 'a'].some(h => (mic.a[j + '|' + h] || []).includes(p.id));
     JN.forEach((j, i) => { if (G[j]?.s) return; const ordre = [jeunes[i % 2], jeunes[(i + 1) % 2], ...jeunes.slice(2)].filter(Boolean);
-      const c = ordre.find(p => !surMicros(p, j) && ![G[j]?.p1, G[j]?.p2].includes(X0.nomOf(p))) || ordre[0]; if (c) (G[j] ??= {}).s = X0.nomOf(c); });
+      const c = ordre.find(p => !surMicros(p, j) && ![G[j]?.p1, G[j]?.p2, G[j]?.p3].includes(X0.nomOf(p))) || ordre[0]; if (c) (G[j] ??= {}).s = X0.nomOf(c); });
   }
   function prgHtml(E, C) {
     const P = participants(E, C); if (!P.length) return '';
@@ -646,11 +647,12 @@ App.espAteliers = (() => {
     const inp = (j, k) => `<input type="text" data-pg="${j}|${k}" list="pgL" value="${api.esc(G[j]?.[k] || '')}" style="width:100%;min-width:130px">`;
     return `<div class="card stack" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Programme des cours : prières et sono/vidéo</strong>
         <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="gProp" title="Remplit les cases vides">Proposer</button><button class="btn" id="gImp">${D.prgDoc ? 'Remplacer le programme vierge…' : 'Importer le programme vierge (Word)…'}</button><button class="btn primary" id="gDocx" ${D.prgDoc ? '' : 'disabled'}>Programme complété (Word)</button></div></div>
-      <p class="small muted" style="margin:0">Prière du matin (après le cantique), prière avant le repas et sono/vidéo de chaque jour. « Proposer » : la première prière pour vous, puis les frères de la classe à tour de rôle (anciens et assistants d’abord), et pour la sono deux jeunes frères en alternance, jamais le jour où ils passent les micros. Chaque case reste libre (un frère de l’assemblée locale, par exemple).${D.prgDoc ? '' : ' Importez d’abord le programme vierge des cours (Word) : il ressortira complété, avec le nom des formateurs.'}</p>
+      <p class="small muted" style="margin:0">Prière du matin (après le cantique), prière avant le repas, prière de fin de journée et sono/vidéo de chaque jour. « Proposer » : la première et la dernière prière de l’école pour vous, puis les frères de la classe à tour de rôle (anciens et assistants d’abord), et pour la sono deux jeunes frères en alternance, jamais le jour où ils passent les micros. Chaque case reste libre (un frère de l’assemblée locale, par exemple).${D.prgDoc ? '' : ' Importez d’abord le programme vierge des cours (Word) : il ressortira complété, avec le nom des formateurs.'}</p>
       <datalist id="pgL">${noms.map(n => `<option value="${api.esc(n)}">`).join('')}</datalist>
       <div class="table-wrap"><table class="list zebra"><thead><tr><th></th>${JN.map(j => `<th>${j}${date(j)}</th>`).join('')}</tr></thead><tbody>
         <tr><td class="small"><strong>Prière</strong><div class="muted">après le cantique</div></td>${JN.map(j => `<td>${inp(j, 'p1')}</td>`).join('')}</tr>
         <tr><td class="small"><strong>Prière</strong><div class="muted">avant le repas</div></td>${JN.map(j => `<td>${inp(j, 'p2')}</td>`).join('')}</tr>
+        <tr><td class="small"><strong>Prière</strong><div class="muted">fin de journée</div></td>${JN.map(j => `<td>${inp(j, 'p3')}</td>`).join('')}</tr>
         <tr><td class="small"><strong>Sono / vidéo</strong></td>${JN.map(j => `<td>${inp(j, 's')}</td>`).join('')}</tr></tbody></table></div></div>`;
   }
   async function prgDocx(E, C) {
@@ -671,13 +673,19 @@ App.espAteliers = (() => {
         let c2 = c.replace(/(<w:t(?:\s[^>]*)?>)([^<]*)(<\/w:t>)/g, (m, a, t, b) => a + t.replace(/\s*et\s+prière\s*/i, '') + b);
         const p0 = paras(c2)[0] || ''; const add = [g.p1 && `Prière : ${g.p1}`, g.s && `Sono/vidéo : ${g.s}`].filter(Boolean);
         return add.length ? c2.replace(/<\/w:tc>$/, add.map((t, i) => para(p0, t, i === add.length - 1 ? 120 : 20)).join('') + '</w:tc>') : c2; });
-      x = x.replace(cant, nv);
+      x = x.replace(cant, () => nv);
       const pause = rows.find(r => /pause pour le repas/i.test(txt(r)));
       if (pause && JN.some(j => G[j]?.p2)) {
         let k2 = 0; const ligne = sansIds(cant.replace(/<w:tc>[\s\S]*?<\/w:tc>/g, c => { const j = jours[k2++], p0 = paras(c)[0] || '', tcPr = (/<w:tcPr>[\s\S]*?<\/w:tcPr>/.exec(c) || [''])[0];
           return `<w:tc>${tcPr}${G[j]?.p2 ? para(p0, `Prière : ${G[j].p2}`, 60).replace('w:before="0"', 'w:before="60"') : para(p0, '', 60)}</w:tc>`; }));
-        x = x.replace(pause, ligne + pause);
+        x = x.replace(pause, () => ligne + pause);
       }
+      // prière de fin de journée : dans la dernière ligne « Cantique … et prière » du programme
+      const cants = rows.filter(r => /Cantique/.test(txt(r))), finR = cants.length > 1 ? cants.at(-1) : null;
+      if (finR) { let k3 = 0; const nv3 = finR.replace(/<w:tc>[\s\S]*?<\/w:tc>/g, c => { const j = jours[k3++], v = G[j]?.p3; if (!j || !v) return c;
+          const c2 = c.replace(/(<w:t(?:\s[^>]*)?>)([^<]*)(<\/w:t>)/g, (m, a1, t, b1) => a1 + t.replace(/\s*et\s+prière\s*/i, '') + b1);
+          return c2.replace(/<\/w:tc>$/, para(paras(c2)[0] || '', `Prière : ${v}`, 120) + '</w:tc>'); });
+        x = x.replace(finR, () => nv3); }
     }
     // « Formateur A / B » : nom des formateurs de la classe
     x = x.replace(/<w:p[ >][\s\S]*?<\/w:p>/g, p => { const m = /^Formateur\s*([AB])$/i.exec(txt(p).trim()); if (!m) return p; const f = nomForm((C.formateurs || [])[m[1].toUpperCase() === 'A' ? 0 : 1]); if (!f) return p;
