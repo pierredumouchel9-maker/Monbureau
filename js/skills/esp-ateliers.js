@@ -619,9 +619,10 @@ App.espAteliers = (() => {
   }
 
   /* ---------- Programme des cours : prières et sono/vidéo ----------
-     Le programme vierge (Word) de l'utilisateur est importé une fois et gardé chiffré ; il ressort complété :
+     Le programme des cours (Word) de l'utilisateur est importé une fois et gardé chiffré. Un programme déjà complété sert
+     de modèle exact : seuls les noms après « Prière : » et « Sono/vidéo : » changent. Un programme vierge ressort complété :
      « Cantique … et prière » devient « Cantique … / Prière : … / Sono/vidéo : … », une ligne « Prière : … » s'ajoute
-     avant la pause du repas, la prière de fin de journée va dans le dernier « Cantique … et prière », « Formateur A / B » prend le nom des formateurs de la classe. */
+     avant la pause du repas, la prière de fin de journée va dans le dernier « Cantique … et prière ». */
   const prgOf = (E, C) => { const a = attrib(E, C); a.prg ??= {}; return a.prg; };
   // Prières : frères seulement ; première et dernière prière = le responsable de circonscription ; fin de la 1re journée et début de la dernière = formateur B ;
   // puis à tour de rôle les anciens, les assistants, les autres frères (personne deux fois le même jour).
@@ -659,8 +660,8 @@ App.espAteliers = (() => {
     const date = j => { const d = dateAt(C, j); return d ? `<div class="small muted" style="font-weight:400">${X0.court(d).slice(0, 5)}</div>` : ''; };
     const inp = (j, k) => `<input type="text" data-pg="${j}|${k}" list="pgL" value="${api.esc(G[j]?.[k] || '')}" style="width:100%;min-width:130px">`;
     return `<div class="card stack" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Programme des cours : prières et sono/vidéo</strong>
-        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="gProp" title="Remplit les cases vides ; garde vos choix">Compléter</button><button class="btn" id="gTout" title="Refait toute la rotation des prières et de la sono/vidéo">↻ Tout proposer</button><button class="btn" id="gImp">${D.prgDoc ? 'Remplacer le programme vierge…' : 'Importer le programme vierge (Word)…'}</button><button class="btn primary" id="gDocx" ${D.prgDoc ? '' : 'disabled'}>Programme complété (Word)</button></div></div>
-      <p class="small muted" style="margin:0">Prières (frères seulement) : la première et la dernière pour le responsable de circonscription, celles de la fin de la première journée et du début de la dernière journée pour le formateur B, puis à tour de rôle les anciens, les assistants et les autres frères, personne deux fois le même jour. Sono/vidéo : les frères qualifiés (cochés ci-dessous) à tour de rôle, jamais le jour où ils passent les micros. Chaque case reste libre (un frère de l’assemblée locale, par exemple).${D.prgDoc ? '' : ' Importez d’abord le programme vierge des cours (Word) : il ressortira complété, avec le nom des formateurs.'}</p>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="gProp" title="Remplit les cases vides ; garde vos choix">Compléter</button><button class="btn" id="gTout" title="Refait toute la rotation des prières et de la sono/vidéo">↻ Tout proposer</button><button class="btn" id="gImp">${D.prgDoc ? 'Remplacer le programme (Word)…' : 'Importer le programme (Word)…'}</button><button class="btn primary" id="gDocx" ${D.prgDoc ? '' : 'disabled'}>Programme complété (Word)</button></div></div>
+      <p class="small muted" style="margin:0">Prières (frères seulement) : la première et la dernière pour le responsable de circonscription, celles de la fin de la première journée et du début de la dernière journée pour le formateur B, puis à tour de rôle les anciens, les assistants et les autres frères, personne deux fois le même jour. Sono/vidéo : les frères qualifiés (cochés ci-dessous) à tour de rôle, jamais le jour où ils passent les micros. Chaque case reste libre (un frère de l’assemblée locale, par exemple).${D.prgDoc ? '' : ' Importez d’abord votre programme des cours (Word) : de préférence un programme déjà complété, dont la présentation est reprise à l’identique (seuls les noms changent).'}</p>
       <div class="row small" style="gap:10px;flex-wrap:wrap;align-items:center"><strong>Qualifiés pour la sono/vidéo :</strong>${P.filter(p => !X0.soeur(p)).map(p => `<label class="row"><input type="checkbox" data-sono="${p.id}" ${p.sono ? 'checked' : ''}> ${api.esc(X0.nomOf(p))}</label>`).join('')}</div>
       ${(() => { const al = []; for (const j of JN) { const v = G[j]?.s; if (!v) continue; const p = P.find(x => X0.nomOf(x) === v); if (p && surMicrosJ(E, C, p, j)) al.push(`${j} : ${api.esc(v)} est aussi aux micros`); }
         if (!P.some(p => p.sono && !X0.soeur(p))) al.push('cochez les frères qualifiés pour la sono/vidéo');
@@ -673,7 +674,7 @@ App.espAteliers = (() => {
         <tr><td class="small"><strong>Sono / vidéo</strong></td>${JN.map(j => `<td>${inp(j, 's')}</td>`).join('')}</tr></tbody></table></div></div>`;
   }
   async function prgDocx(E, C) {
-    const blob = await api.docs.blob(data(E).prgDoc); if (!blob) throw new Error('Le programme vierge n’est plus disponible : importez-le de nouveau.');
+    const blob = await api.docs.blob(data(E).prgDoc); if (!blob) throw new Error('Le programme n’est plus disponible : importez-le de nouveau.');
     const G = prgOf(E, C), z = await App.files.unzip(await blob.arrayBuffer()); let x = await z.text('word/document.xml');
     const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const txt = s => (s.match(/<w:t(?:\s[^>]*)?>[^<]*<\/w:t>/g) || []).map(t => t.replace(/<[^>]+>/g, '')).join('').replace(/&amp;/g, '&').replace(/ /g, ' ');
@@ -684,7 +685,31 @@ App.espAteliers = (() => {
     const jours = cells(head).map(c => (JN.find(j => api.norm(txt(c)).includes(api.norm(j))) || ''));
     const para = (p0, t, after = 40) => { const pPr = ((/<w:pPr>[\s\S]*?<\/w:pPr>/.exec(p0) || ['<w:pPr></w:pPr>'])[0]).replace(/<w:spacing[^>]*\/>/, '').replace('<w:pPr>', `<w:pPr><w:spacing w:before="0" w:after="${after}"/>`);
       const rPr = (/<w:r\b[^>]*>\s*(<w:rPr>[\s\S]*?<\/w:rPr>)/.exec(p0) || [, ''])[1]; return `<w:p>${pPr}<w:r>${rPr}<w:t xml:space="preserve">${esc(t)}</w:t></w:r></w:p>`; };
-    const cant = rows.find(r => /Cantique/.test(txt(r)));
+    // Programme déjà complété pris comme modèle : sa présentation est gardée telle quelle, seuls les noms changent
+    const tp = p => txt(p).replace(/\s+/g, ' ').trim();
+    const modele = rows.some(r => cells(r).some(c => paras(c).some(p => /^(Prière|Sono\/vidéo)\s*:/i.test(tp(p)))));
+    if (modele) {
+      const cants = rows.filter(r => /Cantique/.test(txt(r)));
+      const remplir = (p, v) => {   // garde « Prière : » (ou « Sono/vidéo : ») et sa mise en forme ; le nom prend celle de l'ancien nom
+        const runs = p.match(/<w:r\b[^>]*>[\s\S]*?<\/w:r>/g) || []; let acc = '', i = -1;
+        for (let k = 0; k < runs.length; k++) { acc += txt(runs[k]); if (acc.includes(':')) { i = k; break; } }
+        if (i < 0) return p;
+        const reste = runs.slice(i + 1), modeleNom = reste.find(r => txt(r).trim()) || runs[i];
+        const rPr = (/<w:rPr>[\s\S]*?<\/w:rPr>/.exec(modeleNom) || [''])[0], sep = /\s$/.test(acc) ? '' : ' ';
+        let q = p; for (const r of reste) q = q.replace(r, '');
+        return q.replace(runs[i], () => runs[i] + (v ? `<w:r>${rPr}<w:t xml:space="preserve">${sep}${esc(v)}</w:t></w:r>` : ''));
+      };
+      x = x.replace(/<w:tr[ >][\s\S]*?<\/w:tr>/g, r => {
+        const role = cants[0] === r ? 'debut' : cants.length > 1 && cants.at(-1) === r ? 'fin' : 'autre';
+        let k = 0;
+        return r.replace(/<w:tc>[\s\S]*?<\/w:tc>/g, c => { const j = jours[k++]; if (!j) return c;
+          return c.replace(/<w:p[ >][\s\S]*?<\/w:p>/g, p => { const t = tp(p);
+            if (/^Sono\/vidéo\s*:/i.test(t)) return remplir(p, G[j]?.s || '');
+            if (/^Prière\s*:/i.test(t)) return remplir(p, G[j]?.[role === 'debut' ? 'p1' : role === 'fin' ? 'p3' : 'p2'] || '');
+            return p; }); });
+      });
+    }
+    const cant = modele ? null : rows.find(r => /Cantique/.test(txt(r)));
     if (cant) {
       let k = 0; const nv = cant.replace(/<w:tc>[\s\S]*?<\/w:tc>/g, c => { const j = jours[k++], g = G[j] || {}; if (!j) return c;
         let c2 = c.replace(/(<w:t(?:\s[^>]*)?>)([^<]*)(<\/w:t>)/g, (m, a, t, b) => a + t.replace(/\s*et\s+prière\s*/i, '') + b);
@@ -704,10 +729,6 @@ App.espAteliers = (() => {
           return c2.replace(/<\/w:tc>$/, para(paras(c2)[0] || '', `Prière : ${v}`, 120) + '</w:tc>'); });
         x = x.replace(finR, () => nv3); }
     }
-    // « Formateur A / B » : nom des formateurs de la classe
-    x = x.replace(/<w:p[ >][\s\S]*?<\/w:p>/g, p => { const m = /^Formateur\s*([AB])$/i.exec(txt(p).trim()); if (!m) return p; const f = nomForm((C.formateurs || [])[m[1].toUpperCase() === 'A' ? 0 : 1]); if (!f) return p;
-      const runs = p.match(/<w:r\b[^>]*>[\s\S]*?<\/w:r>/g) || []; if (!runs.length) return p;
-      return p.replace(runs[0], runs[0].replace(/<w:t(\s[^>]*)?>[^<]*<\/w:t>/, `<w:t xml:space="preserve">${esc(f)}</w:t>`)).replace(new RegExp(runs.slice(1).map(r => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '(?!)', 'g'), ''); });
     const entries = []; for (const name of z.names) entries.push({name, bytes: name === 'word/document.xml' ? new TextEncoder().encode(x) : await z.bytes(name)});
     return App.files.zip(entries);
   }
@@ -721,7 +742,7 @@ App.espAteliers = (() => {
       const file = await api.pickFile('.docx'); if (!file) return;
       try { const D = data(E), old = D.prgDoc; D.prgDoc = await api.docs.add(file, {module: 'esp', kind: 'esp-programme'});
         if (old && !App.esp.store().ecoles.some(e => e !== E && e.at?.prgDoc === old)) { try { await api.docs.remove(old); } catch (err) { /* rien */ } }
-        save(); api.toast('Programme vierge importé et gardé, chiffré, dans l’application : vous pouvez supprimer le fichier de votre ordinateur.'); draw(); }
+        save(); api.toast('Programme importé et gardé, chiffré, dans l’application : vous pouvez supprimer le fichier de votre ordinateur.'); draw(); }
       catch (err) { api.toast('Import impossible : ' + err.message, 'error'); }
     });
     api.$('#gDocx', el)?.addEventListener('click', e => busy(e.target, async () => { try { api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X().libC(C)} - programme des cours`) + '.docx', await prgDocx(E, C)); } catch (err) { api.toast(err.message, 'error'); } }));
