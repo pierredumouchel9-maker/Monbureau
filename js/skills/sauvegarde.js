@@ -4,7 +4,8 @@
 App.backup = (() => {
   const api = App.api;
 
-  async function exportBackup(opts = {}) {
+  // Contenu d'une sauvegarde (déjà chiffré) : sert au téléchargement et à la sauvegarde hebdomadaire sur Dropbox
+  async function buildBackup(opts = {}) {
     await api.flush();
     const [meta, data, vault, photos] = await Promise.all([App.kvGet('meta'), App.kvGet('data'), App.kvGet('vault'), App.kvGet('photos')]);
     const file = {format: 'mon-bureau-sauvegarde', version: 1, exportedAt: new Date().toISOString(), app: App.VERSION, meta, data, vault};
@@ -12,6 +13,10 @@ App.backup = (() => {
     const docs = await App.docBoxes(); if (Object.keys(docs).length) file.docs = docs;   // documents joints, chiffrés
     const d = new Date(), pad = n => String(n).padStart(2, '0');
     const name = `${opts.prefix || 'MonBureau-sauvegarde'}-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.monbureau`;
+    return {file, name};
+  }
+  async function exportBackup(opts = {}) {
+    const {file, name} = await buildBackup(opts);
     api.download(name, new Blob([JSON.stringify(file)], {type: 'application/json'}));
     api.data.settings.lastBackup = file.exportedAt; api.save();
     api.toast(opts.prefix ? 'Archive chiffrée téléchargée' : 'Sauvegarde chiffrée téléchargée');
@@ -49,8 +54,10 @@ App.backup = (() => {
           <p class="small muted" style="margin:0">Remplace toutes les données de cet appareil par celles d’une sauvegarde. Sert aussi à transférer vos données vers un autre appareil (Mac → iPhone, par exemple).</p>
           <button class="btn" id="bRes">Restaurer une sauvegarde…</button></div>
       </div>
+      <div class="card stack" id="bDbx" style="margin-top:16px"></div>
       <div class="notice small" style="margin-top:16px">Le mot de passe de la sauvegarde est celui en vigueur au moment où elle a été faite. Après un changement de mot de passe, refaites une sauvegarde.</div>`;
-    api.$('#bExp', el).addEventListener('click', exportBackup);
+    api.$('#bExp', el).addEventListener('click', () => exportBackup());
+    App.dropbox?.carteHebdo?.(api.$('#bDbx', el));
     api.$('#bRes', el).addEventListener('click', async () => {
       let picked = null;
       await api.modal({title: 'Restaurer', body: '<p>Les données actuelles de cet appareil seront remplacées par celles de la sauvegarde. Continuer ?</p>',
@@ -58,7 +65,7 @@ App.backup = (() => {
       if (picked) restoreFlow(picked);
     });
   }
-  return {mount, exportBackup, restoreFlow};
+  return {mount, exportBackup, buildBackup, restoreFlow};
 })();
 
 App.registerSkill({

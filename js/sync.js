@@ -126,6 +126,51 @@ App.dropbox = (() => {
     return {total: docs.length, missing: docs.filter(id => !local.has(id)).map(id => api.data.docs[id])};
   }
 
+  /* ----- Sauvegarde hebdomadaire : une sauvegarde complète (chiffrée) par semaine dans /sauvegardes, les 8 dernières gardées.
+     La date de la dernière est dans les réglages (synchronisés) : un seul appareil la fait chaque semaine. ----- */
+  const GARDER = 8, SEMAINE = 7 * 864e5;
+  let hebdoEnCours = false;
+  const hebdoReglage = () => (api.data.settings.dropboxHebdo ??= {on: true});
+  async function sauvegardeDropbox() {
+    const {file, name} = await App.backup.buildBackup();
+    const path = `/sauvegardes/${name}`;
+    const r = await fetch('https://content.dropboxapi.com/2/files/upload', {method: 'POST', headers: {Authorization: 'Bearer ' + await token(),
+      'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': JSON.stringify({path, mode: 'overwrite', mute: true})}, body: JSON.stringify(file)});
+    if (!r.ok) throw new Error('Dropbox (sauvegarde) : ' + r.status);
+    // on ne garde que les plus récentes
+    const l = await fetch('https://api.dropboxapi.com/2/files/list_folder', {method: 'POST', headers: {Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json'}, body: JSON.stringify({path: '/sauvegardes'})});
+    if (l.ok) { const j = await l.json(), f = (j.entries || []).filter(e => e['.tag'] === 'file' && /\.monbureau$/.test(e.name)).sort((a, b) => b.name.localeCompare(a.name));
+      for (const e of f.slice(GARDER)) await fetch('https://api.dropboxapi.com/2/files/delete_v2', {method: 'POST', headers: {Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json'}, body: JSON.stringify({path: e.path_lower})}).catch(() => {}); }
+    const R = hebdoReglage(); R.last = file.exportedAt; R.fichier = name; delete R.erreur; api.save();
+    return name;
+  }
+  async function hebdo() {
+    if (hebdoEnCours || !api.data || !(await connected())) return;
+    const R = hebdoReglage(); if (R.on === false) return;
+    if (R.last && Date.now() - new Date(R.last) < SEMAINE) return;
+    hebdoEnCours = true;
+    try { const n = await sauvegardeDropbox(); api.toast(`Sauvegarde de la semaine enregistrée dans Dropbox (${n})`); }
+    catch (e) { hebdoReglage().erreur = e.message; api.save(); }
+    finally { hebdoEnCours = false; }
+  }
+  // Carte de la page Sauvegarde
+  async function carteHebdo(el) {
+    if (!el) return;
+    const on = await connected(), R = hebdoReglage(), fmt = d => d ? new Date(d).toLocaleDateString('fr-FR') + ' à ' + new Date(d).toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'}) : 'jamais';
+    const proch = R.last ? new Date(new Date(R.last).getTime() + SEMAINE) : null;
+    el.innerHTML = `<strong>Sauvegarde automatique chaque semaine sur Dropbox</strong>
+      ${on ? `<label class="row small"><input type="checkbox" id="hOn" ${R.on !== false ? 'checked' : ''}> Une sauvegarde complète par semaine, dans le dossier « sauvegardes » de Mon Bureau sur Dropbox (les ${GARDER} dernières sont gardées)</label>
+        <p class="small" style="margin:0">Dernière : <strong>${fmt(R.last)}</strong>${R.fichier ? ` <span class="muted">(${api.esc(R.fichier)})</span>` : ''}${R.on !== false && proch ? ` · prochaine à partir du ${proch.toLocaleDateString('fr-FR')}, à l’ouverture de l’application` : ''}${R.erreur ? `<br><span style="color:var(--danger)">Dernier problème : ${api.esc(R.erreur)}</span>` : ''}</p>
+        <p class="small muted" style="margin:0">Fichiers chiffrés, comme une sauvegarde téléchargée : restaurez-les avec « Restaurer une sauvegarde » et le mot de passe en vigueur ce jour-là.</p>
+        <div class="row"><button class="btn" id="hNow">Sauvegarder maintenant sur Dropbox</button></div>`
+      : `<p class="small muted" style="margin:0">Connectez d’abord Dropbox dans Paramètres › Synchronisation : une sauvegarde complète et chiffrée s’y enregistrera ensuite chaque semaine.</p>`}`;
+    if (!on) return;
+    api.$('#hOn', el).onchange = e => { hebdoReglage().on = e.target.checked; api.save(); carteHebdo(el); if (e.target.checked) hebdo().then(() => carteHebdo(el)); };
+    api.$('#hNow', el).onclick = async e => { e.target.disabled = true; e.target.textContent = 'Envoi…';
+      try { const n = await sauvegardeDropbox(); api.toast(`Sauvegarde enregistrée dans Dropbox (${n})`); } catch (err) { api.toast('Sauvegarde impossible : ' + err.message, 'error'); }
+      carteHebdo(el); };
+  }
+
   /* ----- Synchronisation ----- */
   function sync(opts = {}) { return busy ??= run(opts).finally(() => { busy = null; }); }
   async function run({quiet = false} = {}) {
@@ -156,6 +201,7 @@ App.dropbox = (() => {
       }
       await pullDocs();
       if (!quiet) api.toast('Synchronisé avec Dropbox');
+      setTimeout(hebdo, 3000);   // après une synchronisation réussie : la sauvegarde de la semaine, si elle est due
     } catch (e) {
       await setState({error: e.message});
       if (!quiet) api.toast('Synchronisation impossible : ' + e.message, 'error');
@@ -224,5 +270,5 @@ App.dropbox = (() => {
       };
     }
   }
-  return {sync, card, connected, authStart, authFinish, disconnect};
+  return {sync, card, connected, authStart, authFinish, disconnect, hebdo, carteHebdo, sauvegardeDropbox};
 })();

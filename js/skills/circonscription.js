@@ -386,9 +386,26 @@ App.circo = (() => {
         <button class="btn ${state.edit ? 'primary' : ''}" id="cEdit">${state.edit ? 'Terminer la saisie' : 'Saisir / corriger'}</button></div></div>
       <div class="grid" style="margin-bottom:16px">
         ${[['procl', 'Proclamateurs'], ['pp', 'Pionniers permanents'], ['sem', 'Assistance semaine'], ['bapt', 'Baptêmes']].map(([k, lab]) => `
-          <div class="card"><div class="muted small">${lab}</div><div class="stat">${fmt(tot[k]) || '—'}</div>
-          <div class="small muted">${tot.$n[k]}/${counted().length} assemblées renseignées${(() => { const cd = commonDelta(c, prev, k); return cd ? `<br>${cd.d >= 0 ? '+' : ''}${fmt(cd.d)} par rapport à ${prev.code} (sur ${cd.cnt} assemblée${cd.cnt > 1 ? 's' : ''} comparable${cd.cnt > 1 ? 's' : ''})` : ''; })()}</div></div>`).join('')}
+          ${k === 'bapt' && tot.bapt === null && baptCycle(c) ? `<div class="card"><div class="muted small">${lab}</div><div class="stat">${baptCycle(c).total}</div><div class="small muted">d’après les assemblées de circonscription du cycle</div></div>` : `<div class="card"><div class="muted small">${lab}</div><div class="stat">${fmt(tot[k]) || '—'}</div>
+          <div class="small muted">${tot.$n[k]}/${counted().length} assemblées renseignées${(() => { const cd = commonDelta(c, prev, k); return cd ? `<br>${cd.d >= 0 ? '+' : ''}${fmt(cd.d)} par rapport à ${prev.code} (sur ${cd.cnt} assemblée${cd.cnt > 1 ? 's' : ''} comparable${cd.cnt > 1 ? 's' : ''})` : ''; })()}</div></div>`}`).join('')}
       </div>
+      ${(() => {   // baptêmes des deux assemblées de circonscription de l'année de service du cycle
+        const B0 = S.baptemes || [], yc = +(/(\d{4})/.exec(c.code || c.libelle || '') || [])[1], anC = yc ? yc - 1 : anneeServ(new Date().toISOString().slice(0, 10));
+        const L = B0.filter(a => a.date && anneeServ(a.date) === anC).sort((a, b) => a.date.localeCompare(b.date));
+        const fsx = l => { const f = l.filter(x => x.sexe === 'Frère').length, s2 = l.filter(x => x.sexe === 'Sœur').length; return `${f} frère${f > 1 ? 's' : ''} · ${s2} sœur${s2 > 1 ? 's' : ''}`; };
+        const all = L.flatMap(a => a.baptises || []), manque = Object.keys(AC_TYPES).filter(t => !L.some(a => a.type === t));
+        const prevN = B0.filter(a => a.date && anneeServ(a.date) === anC - 1).reduce((t, a) => t + (a.baptises || []).length, 0);
+        const asmL = [...new Set(all.map(x => S.assemblees.find(a => ckey(a) === ckey(x.asm || '')) || x.asm || '—'))].sort((a, b) => a.localeCompare(b, 'fr'));
+        const nb = (a, asm) => (a.baptises || []).filter(x => (S.assemblees.find(q => ckey(q) === ckey(x.asm || '')) || x.asm || '—') === asm).length;
+        return `<div class="card stack" style="margin-bottom:16px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Baptêmes aux assemblées de circonscription — année de service ${anLib(anC)}</strong><a href="#/circonscription/baptemes" class="small">Saisir dans l’onglet Baptêmes →</a></div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
+            <div class="card" style="padding:10px 14px;background:#eef4fb"><div class="small muted">Total ${anLib(anC)}</div><div style="font-size:1.6rem;font-weight:700">${all.length}</div><div class="small muted">${fsx(all)}${prevN ? `<br>${anLib(anC - 1)} : ${prevN}` : ''}</div></div>
+            ${[...L.map(a => a.type), ...manque].filter((t, i, z) => z.indexOf(t) === i).map(t => { const a = L.find(x => x.type === t); return a ? `<div class="card" style="padding:10px 14px"><div class="small muted" title="${api.esc(AC_TYPES[t])}">${t} · ${api.esc(jourCourt(a.date))}${a.lieu ? ' · ' + api.esc(a.lieu) : ''}</div><div style="font-size:1.6rem;font-weight:700">${(a.baptises || []).length}</div><div class="small muted">${fsx(a.baptises || [])}</div></div>`
+              : `<div class="card" style="padding:10px 14px"><div class="small muted" title="${api.esc(AC_TYPES[t])}">${t}</div><div class="small muted" style="margin-top:8px">Pas encore saisie</div></div>`; }).join('')}</div>
+          ${asmL.length ? `<div class="table-wrap"><table class="list zebra"><thead><tr><th>Assemblée</th>${L.map(a => `<th style="text-align:right">${a.type}</th>`).join('')}<th style="text-align:right">Total</th></tr></thead><tbody>
+            ${asmL.map(asm => `<tr><td>${api.esc(asm)}</td>${L.map(a => `<td style="text-align:right">${nb(a, asm) || ''}</td>`).join('')}<td style="text-align:right;font-weight:600">${L.reduce((t, a) => t + nb(a, asm), 0)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+          ${manque.length && L.length ? `<p class="small muted" style="margin:0">${manque.join(' et ')} : pas encore enregistrée pour ${anLib(anC)}.</p>` : !L.length ? `<p class="small muted" style="margin:0">Aucune assemblée de circonscription enregistrée pour ${anLib(anC)}.</p>` : ''}</div>`;
+      })()}
       <div class="tabs">${GROUPS.map(g => `<button data-g="${g}" class="${g === state.group ? 'active' : ''}">${g}</button>`).join('')}
         <label class="row small" style="margin-left:auto;padding:0 8px"><input type="checkbox" id="cGrp" ${state.groups ? 'checked' : ''}> Compter les groupes dans les totaux</label>
         <label class="row small" style="padding:0 8px"><input type="checkbox" id="cCmp" ${state.compare ? 'checked' : ''} ${prev ? '' : 'disabled'}> Écart avec ${prev ? prev.code : 'le cycle précédent'}</label></div>
