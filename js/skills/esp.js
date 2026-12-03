@@ -609,7 +609,7 @@ function doGet(e) {
     }
     return doc.save();
   }
-  return {store, MAX, N, isoFr, longDate, court, datesTxt, title, nomOf, soeur, lieuTxt, classeOf, actifs, libC, formateursTxt, tel, mail, asmCanon, splitNom, sameNom, estFormateur,
+  return {store, MAX, N, person, isoFr, longDate, court, datesTxt, title, nomOf, soeur, lieuTxt, classeOf, actifs, libC, formateursTxt, tel, mail, asmCanon, splitNom, sameNom, estFormateur,
     parsePdf, parseXlsx, repartir, situer, aSituer, geoPret, lieuEleve, lieuClasse, lieuSalleAsm, coord, km, kmEleve, centre, QUESTIONS, reponseMail, formBase, lien, values, modele, lettreBytes, lettreNom, importLettre, editLettre, lireReponses, trouver, horodatage, presence, fonction, CHOIX, equilibrerFonctions, script, cleWeb, web, recupererSheet, classesPdf, masqueToHtml};
 })();
 
@@ -698,8 +698,17 @@ App.registerSkill({
       && (!q || X.N(`${p.prenom} ${p.nom} ${p.asm} ${p.ident}`).includes(q))).sort((a, b) => String(a.asm).localeCompare(String(b.asm), 'fr') || a.nom.localeCompare(b.nom, 'fr'));
     const pres = p => { const r = X.presence(p), par = p.rep?.par === 'moi' ? ' <span class="small muted" title="Réponse saisie par vous">(par vous)</span>' : ''; return (r === 'oui' ? '<span class="pill" style="background:#e3f4e4;color:#1e6b25">✔ présent(e)</span>' : r === 'non' ? '<span class="pill" style="background:#fde2e1;color:#a61b1b">✖ absent(e)</span>' : r ? '<span class="pill">réponse reçue</span>' : p.envoye ? `<span class="small muted">invité le ${X.court(p.envoye)}</span>` : '<span class="small muted">—</span>') + par; };
     const repTip = p => p.rep ? (p.rep.horodatage ? `Réponse du ${new Date(p.rep.horodatage).toLocaleString('fr-FR', {dateStyle: 'short', timeStyle: 'short'})}${p.rep.par === 'moi' ? ' (saisie par vous)' : ''}\n` : '') + Object.entries({'Raison de l’absence': p.rep.raison, Manuel: p.rep.manuel, Repas: p.rep.repas, 'Contraintes repas': p.rep.regime, Hébergement: p.rep.hebergement, Transport: p.rep.transport, Remarques: p.rep.remarques}).filter(([, v]) => v).map(([k, v]) => `${k} : ${v}`).join('\n') : '';
-    el.innerHTML = `${head}
-      <div class="row" style="margin-bottom:12px;gap:8px;flex-wrap:wrap">
+    const tabs = `<div class="tabs"><button data-vue="" class="${st.vue === 'at' ? '' : 'active'}">Classes et invitations</button><button data-vue="at" class="${st.vue === 'at' ? 'active' : ''}">Ateliers</button></div>`;
+    const ecoleSel = `<div class="row" style="margin-bottom:12px;gap:8px;flex-wrap:wrap">`;
+    if (st.vue === 'at') {
+      el.innerHTML = `${head}${tabs}${D.ecoles.length > 1 ? `<div class="row" style="margin-bottom:10px"><select id="sSel" style="width:auto;font-weight:600">${D.ecoles.map(e => `<option value="${e.id}" ${e.id === E.id ? 'selected' : ''}>École des pionniers ${api.esc(e.annee || '')}</option>`).join('')}</select></div>` : ''}${App.espAteliers.view(E, st)}`;
+      api.$$('[data-vue]', el).forEach(b => b.addEventListener('click', () => { st.vue = b.dataset.vue; draw(); }));
+      api.$('#sSel', el)?.addEventListener('change', e => { st.id = e.target.value; draw(); });
+      App.espAteliers.bind(el, E, st, draw);
+      return;
+    }
+    el.innerHTML = `${head}${tabs}
+      ${ecoleSel}
         <select id="sSel" style="width:auto;font-weight:600">${D.ecoles.map(e => `<option value="${e.id}" ${e.id === E.id ? 'selected' : ''}>École des pionniers ${api.esc(e.annee || '')}</option>`).join('')}</select>
         <button class="btn" id="sNew">+ Nouvelle école</button><button class="btn" id="sPdf">Importer la feuille d’attributions (PDF)…</button><button class="btn" id="sXl">Importer une liste (Excel)…</button>
         <span style="flex:1"></span><button class="btn ghost" id="sDel" title="Supprimer cette école">🗑</button></div>
@@ -771,6 +780,7 @@ App.registerSkill({
 
     // ---- école ----
     api.$('#sSel', el).onchange = e => { st.id = e.target.value; draw(); };
+    api.$$('[data-vue]', el).forEach(b => b.addEventListener('click', () => { st.vue = b.dataset.vue; draw(); }));
     api.$('#sNew', el).onclick = () => { const e = newE(); addClasse(e); save(); draw(); };
     api.$('#sPdf', el).onclick = () => importPdf(E);
     api.$('#sXl', el).onclick = () => importXlsx(E);

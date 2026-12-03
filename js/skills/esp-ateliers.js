@@ -1,0 +1,486 @@
+'use strict';
+/* École des pionniers — ateliers (démonstrations). Quatre ateliers, un par jour ; chaque démonstration a un cadre, des
+   instructions et 1 à 4 participants (N°1 à N°4). Le programme, la liste des pionniers (âge, années de service) et le texte
+   de la lettre d'attribution viennent des classeurs de l'utilisateur, importés dans ses données chiffrées : ce code ne
+   contient aucun nom, aucune coordonnée, aucun texte de lettre personnel.
+   Attribution automatique : chaque pionnier a autant de participations que possible (écart d'une au plus), une seule par
+   atelier, autant de fois N°1 que les autres ; les deux premiers participants sont du même sexe, sauf un couple (exigé quand
+   la scène met en jeu « un frère et sa femme ») ; un pionnier expérimenté est N°1 avec un nouveau quand la scène le demande,
+   et les binômes mêlent l'expérience (années de service) ; mêmes binômes évités, même assemblée appréciée. */
+App.espAteliers = (() => {
+  const api = App.api, X = () => App.esp;
+  const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  const NEUTRE = {
+    titre: 'ÉCOLE POUR LE SERVICE DE PIONNIER',
+    salut: 'Cher(e) pionnier(e),',
+    intro: 'Pendant les cours, tu prendras part à des ateliers. Tu trouveras ci-dessous des informations sur le devoir qui t’est attribué :',
+    fin: 'Merci de me confirmer que tu acceptes le devoir qui t’est attribué par mail à l’adresse suivante : {{exp_email}} ({{exp_telephone}})',
+    formule: 'Ton frère,', signe: '{{exp_prenom}} {{exp_nom}}', sig: true};
+
+  /* ---------- Données ---------- */
+  const data = E => { const a = E.at ??= {}; a.prog ??= []; a.cls ??= {}; a.lettre ??= {}; a.form ??= {}; return a; };
+  const prog = E => [...data(E).prog].sort((a, b) => (a.at - b.at) || (a.ordre ?? 0) - (b.ordre ?? 0));
+  const attrib = (E, C) => { const c = data(E).cls[C.id] ??= {}; c.a ??= {}; c.ok ??= {}; return c; };
+  const lettre = E => ({...NEUTRE, ...data(E).lettre});
+  const nombre = v => { const s = api.norm(String(v ?? '')).replace(/ /g, ' '); if (!s.trim()) return null; const m = /(\d+(?:[.,]\d+)?)/.exec(s); if (!m) return null;
+    const x = parseFloat(m[1].replace(',', '.')); return /moins/.test(s) ? Math.max(0, x - .5) : x; };
+  const agePers = p => { const n = X().person?.(p)?.naissance; if (!n) return null; const d = new Date(n), t = new Date(); return t.getFullYear() - d.getFullYear() - (t < new Date(t.getFullYear(), d.getMonth(), d.getDate()) ? 1 : 0); };
+  const age = p => p.age != null && p.age !== '' ? Number(p.age) : agePers(p);
+  const annees = p => p.annees != null && p.annees !== '' ? Number(p.annees) : null;
+  const anTxt = v => v == null ? '' : v < 1 ? '< 1 an' : `${Math.round(v)} an${v >= 2 ? 's' : ''}`;
+  const regleAuto = d => /fr[eè]re et sa femme|un couple|mari et (sa )?femme|[ée]poux/i.test(`${d.cadre} ${d.instr}`) ? 'couple'
+    : /exp[ée]riment/i.test(`${d.cadre} ${d.instr}`) && /nouveau/i.test(`${d.cadre} ${d.instr}`) ? 'exp' : '';
+  const regle = d => d.regle ?? regleAuto(d);
+  const lecCourt = s => String(s || '').replace(/\s*-\s*ATELIER\s*\d+\s*-\s*/i, ' — ').replace(/\s+/g, ' ').trim();
+
+  // Pionniers qui prennent part aux ateliers : ceux de la classe, sauf les absents (et, si demandé, ceux qui n'ont pas répondu)
+  function participants(E, C) {
+    const X0 = X(), seul = data(E).confirmes;
+    return X0.actifs(E).filter(p => p.classe === C.id && X0.presence(p) !== 'non' && (!seul || X0.presence(p) === 'oui'))
+      .sort((a, b) => a.nom.localeCompare(b.nom, 'fr') || String(a.prenom).localeCompare(String(b.prenom), 'fr'));
+  }
+  const couple = (a, b) => a && b && X().soeur(a) !== X().soeur(b) && (a.conjoint === b.id || b.conjoint === a.id
+    || (X().N(a.nom) && X().N(a.nom) === X().N(b.nom) && X().N(a.asm) === X().N(b.asm)));
+  // Date d'un atelier pour une classe : le jour de la semaine indiqué, pendant la semaine de la classe
+  function dateAt(C, jour) {
+    const j = JOURS.indexOf(api.norm(String(jour || '')).trim()); if (j < 0 || !C?.debut) return '';
+    const d = new Date(C.debut + 'T12:00'); for (let i = 0; i < 7; i++) { if (d.getDay() === j) return d.toISOString().slice(0, 10); d.setDate(d.getDate() + 1); }
+    return '';
+  }
+  const jourDe = (E, at) => prog(E).find(d => d.at === at)?.jour || '';
+
+  /* ---------- Import (classeurs Excel) ---------- */
+  const H = s => api.norm(String(s ?? '')).replace(/[^a-z0-9]/g, '');
+  function trouverPersonne(E, nom) {
+    const X0 = X(), n = X0.N(nom); if (!n) return null;
+    return E.eleves.find(p => X0.N(`${p.prenom} ${p.nom}`) === n || X0.N(`${p.nom} ${p.prenom}`) === n) || null;
+  }
+  async function importer(E) {
+    const file = await api.pickFile('.xlsx,.xlsm,.xls'); if (!file) return null;
+    let sheets; try { sheets = await App.files.readXlsx(file); } catch (e) { api.toast('Lecture impossible : ' + e.message, 'error'); return null; }
+    const D = data(E), bilan = [];
+    // 1. Programme : onglet avec les colonnes Devoir et Instruction(s)
+    for (const sh of sheets) {
+      const hi = sh.rows.findIndex(r => r.some(c => H(c) === 'devoir') && r.some(c => /^instruction/.test(H(c)))); if (hi < 0) continue;
+      const hd = sh.rows[hi].map(H), col = (...k) => hd.findIndex(h => k.some(x => x instanceof RegExp ? x.test(h) : h === x));
+      const c = {at: col('at', 'atelier'), jour: col('jour'), lecon: col('lecon'), devoir: col('devoir'), duree: col('duree'), cadre: col('cadre'), instr: col(/^instruction/),
+        p: [1, 2, 3, 4].map(i => col(`participant${i}`, `p${i}`))};
+      const lignes = sh.rows.slice(hi + 1).filter(r => String(r[c.devoir] ?? '').trim());
+      if (!lignes.length) continue;
+      if (D.prog.length && !await api.confirm('Programme des ateliers', `Remplacer le programme actuel (${D.prog.length} démonstrations) par celui de l’onglet « ${sh.name} » (${lignes.length}) ? Les attributions de ces démonstrations seront refaites.`, 'Remplacer')) break;
+      const T = v => String(v ?? '').replace(/ /g, ' ').replace(/\r/g, '').trim();
+      D.prog = lignes.map((r, i) => {
+        const noms = c.p.map(k => k >= 0 ? T(r[k]) : ''), n = Math.max(1, noms.reduce((m, x, k) => x ? k + 1 : m, 0)) || 2;
+        let at = parseInt(T(r[c.at]), 10); if (!at) at = parseInt((/ATELIER\s*(\d+)/i.exec(T(r[c.lecon])) || [])[1], 10) || 1;
+        return {id: api.uid(), ordre: i, at, jour: T(r[c.jour]), lecon: T(r[c.lecon]), devoir: T(r[c.devoir]).replace(/\s*:\s*$/, ''), duree: T(r[c.duree]), cadre: T(r[c.cadre]), instr: T(r[c.instr]), n, _noms: noms};
+      });
+      // attributions déjà faites dans le classeur : reprises pour la classe dont elles concernent les élèves
+      const parC = {};
+      for (const d of D.prog) d._noms.forEach(nm => { const p = trouverPersonne(E, nm); if (p?.classe) parC[p.classe] = (parC[p.classe] || 0) + 1; });
+      const cid = Object.entries(parC).sort((a, b) => b[1] - a[1])[0]?.[0];
+      D.cls = {};
+      let pris = 0;
+      if (cid) { const A = D.cls[cid] = {a: {}, ok: {}}; for (const d of D.prog) A.a[d.id] = d._noms.slice(0, d.n).map(nm => { const p = trouverPersonne(E, nm); if (p?.classe === cid) { pris++; return p.id; } return ''; }); }
+      for (const d of D.prog) delete d._noms;
+      bilan.push(`${D.prog.length} démonstrations (${new Set(D.prog.map(d => d.at)).size} ateliers)` + (pris ? `, ${pris} attributions reprises pour la classe ${X().libC(E.classes.find(x => x.id === cid))}` : ''));
+      break;
+    }
+    // 2. Liste des pionniers : âge, années de service, fonction, remarques
+    for (const sh of sheets) {
+      const hi = sh.rows.findIndex(r => r.some(c => H(c) === 'nom') && r.some(c => /^(age|nbannees|annees)/.test(H(c)))); if (hi < 0) continue;
+      const hd = sh.rows[hi].map(H), col = re => hd.findIndex(h => re.test(h));
+      const c = {nom: hd.indexOf('nom'), age: col(/^age/), an: col(/annee/), fct: col(/^(fct|fonction)$/), rq: col(/^rq|^remarque/)};
+      let n = 0;
+      for (const r of sh.rows.slice(hi + 1)) {
+        const p = trouverPersonne(E, r[c.nom]); if (!p) continue; n++;
+        if (c.age >= 0 && nombre(r[c.age]) != null && agePers(p) == null) p.age = nombre(r[c.age]);
+        if (c.an >= 0 && nombre(r[c.an]) != null) p.annees = nombre(r[c.an]);
+        if (c.fct >= 0) { const f = String(r[c.fct] ?? '').toUpperCase(); if (/PS/.test(f)) p.ps = true;
+          if (!X().fonction(p)) { if (/^A\b|^A\/|^ANC/.test(f)) p.fonction = 'Ancien'; else if (/^ASS|^AM/.test(f)) p.fonction = 'Assistant'; } }
+        if (c.rq >= 0 && String(r[c.rq] ?? '').trim()) p.rq = String(r[c.rq]).trim();
+      }
+      if (n) { bilan.push(`âge et années de service de ${n} pionnier${n > 1 ? 's' : ''}`); break; }
+    }
+    // 3. Lettre d'attribution : onglet « Masque vierge » (titre, salutation, introduction, confirmation, formule, signataire)
+    const mq = sheets.find(s => /masque|attribution/i.test(s.name) && s.rows.some(r => r.some(c => /^Jour\s*:/i.test(String(c ?? '').trim()))));
+    if (mq) {
+      const L = {}, txt = mq.rows.map(r => r.map(c => String(c ?? '').replace(/ /g, ' ').trim()).filter(Boolean).join(' ').trim());
+      const iJour = txt.findIndex(t => /^Jour\s*:/i.test(t)), avant = txt.slice(0, iJour).filter(t => t && !/^\d+(\.\d+)?$/.test(t) && !/^=/.test(t));
+      if (avant[0]) L.titre = avant[0];
+      const iSal = avant.findIndex(t => /^(Cher|Chère)/i.test(t)); if (iSal >= 0) { L.salut = avant[iSal]; if (avant.slice(iSal + 1).join(' ')) L.intro = avant.slice(iSal + 1).join(' '); }
+      const apres = txt.slice(txt.findIndex((t, i) => i > iJour && /^Participants?\s*:/i.test(t)) + 1).filter(t => t && !/^N°\s*\d/.test(t));
+      const iF = apres.findIndex(t => /^(Ton|Ta|Votre|Fraternellement|Avec)/i.test(t));
+      if (iF > 0) L.fin = apres.slice(0, iF).join(' '); if (iF >= 0) { L.formule = apres[iF]; if (apres[iF + 1]) L.signe = apres[iF + 1]; }
+      const P = api.data.settings.profil || {};   // ses coordonnées deviennent des champs (mises à jour avec son profil)
+      for (const k of Object.keys(L)) {
+        if (P.email) L[k] = L[k].split(P.email).join('{{exp_email}}');
+        if (P.telephone) { const t = String(P.telephone).replace(/\D/g, ''); if (t.length >= 9) L[k] = L[k].replace(new RegExp(t.split('').join('[ .\\-]?')), '{{exp_telephone}}'); }
+      }
+      data(E).lettre = {...data(E).lettre, ...L}; bilan.push('texte de la lettre d’attribution');
+    }
+    if (!bilan.length) { api.toast('Rien de reconnu : il faut un onglet avec les colonnes « Devoir » et « Instruction » (programme), « Nom » et « Age » (liste) ou le « Masque vierge ».', 'error'); return null; }
+    api.save(); api.toast('Importé : ' + bilan.join(' ; ') + '. Tout est gardé, chiffré, dans l’application : vous pouvez supprimer le fichier de votre ordinateur.');
+    return bilan;
+  }
+
+  /* ---------- Attribution automatique ---------- */
+  // Recuit simulé sur les places libres : les places remplies à la main restent si « garder ».
+  function attribuer(E, C, {garder = true, seule = null} = {}) {
+    const P = participants(E, C), byId = Object.fromEntries(P.map(p => [p.id, p])), A = attrib(E, C), pr = prog(E);
+    const slots = []; pr.forEach(d => { for (let k = 0; k < d.n; k++) slots.push({d, k}); });
+    if (!P.length || !slots.length) return 0;
+    const ids = P.map(p => p.id), cur = slots.map(s => A.a[s.d.id]?.[s.k] || '');
+    const fixe = slots.map((s, i) => seule ? !(s.d.id === seule.d && s.k === seule.k) && !!byId[cur[i]] : garder && !!byId[cur[i]]);
+    const inf = {}; for (const p of P) inf[p.id] = {s: X().soeur(p) ? 1 : 0, y: annees(p) ?? 3, p};
+    const cp = {}; for (const a of P) for (const b of P) if (a.id < b.id && couple(a, b)) { cp[a.id + b.id] = 1; cp[b.id + a.id] = 1; }
+    const tgt = slots.length / ids.length, tgt1 = pr.length / ids.length;
+    const groupes = []; { let i = 0; for (const d of pr) { groupes.push({d, i0: i}); i += d.n; } }
+    const score = x => {
+      let s = 0; const cnt = {}, n1 = {}, jour = {}, paires = {};
+      for (const {d, i0} of groupes) {
+        const o = x.slice(i0, i0 + d.n);
+        o.forEach((id, k) => { if (!id) { s += 3000; return; } cnt[id] = (cnt[id] || 0) + 1; if (!k) n1[id] = (n1[id] || 0) + 1;
+          const j = d.at + '|' + id; jour[j] = (jour[j] || 0) + 1; if (jour[j] > 1) s += 1200;
+          if (o.indexOf(id) !== k) s += 1e5; });
+        const [a, b, c, e] = o, ia = inf[a], ib = inf[b];
+        if (ia && ib) {
+          const cpl = !!cp[a + b], r = regle(d);
+          if (r === 'couple') { if (!cpl) s += 900; if (ia.s) s += 120; }
+          else if (ia.s !== ib.s && !cpl) s += 600;
+          if (r === 'exp') s += ia.y <= ib.y ? 400 : -Math.min(ia.y - ib.y, 20) * 2;
+          else { if (ia.y < ib.y) s += 6; s -= Math.min(Math.abs(ia.y - ib.y), 15) * .6; }
+          if (X().N(ia.p.asm) === X().N(ib.p.asm)) s -= 5;
+          const pk = a < b ? a + b : b + a; paires[pk] = (paires[pk] || 0) + 1; if (paires[pk] > 1) s += 90;
+        }
+        if (inf[c] && inf[e] && inf[c].s !== inf[e].s && !cp[c + e]) s += 20;
+      }
+      if (iSeule >= 0 && /rempla/i.test(inf[x[iSeule]]?.p.rq || '')) s -= 40;   // « accord remplacement » : proposé d'abord
+      for (const id of ids) { const c = cnt[id] || 0; s += (c - tgt) ** 2 * 160 + ((n1[id] || 0) - tgt1) ** 2 * 60; if (!c && tgt >= 1) s += 500; }
+      return s;
+    };
+    const iSeule = seule ? slots.findIndex(sl => sl.d.id === seule.d && sl.k === seule.k) : -1;
+    const libres = slots.map((_, i) => i).filter(i => !fixe[i]); if (!libres.length) return 0;
+    let best = null, bestS = Infinity;
+    for (let essai = 0; essai < 4; essai++) {
+      // départ glouton : le moins sollicité, pas deux fois le même jour, du même sexe que le N°1
+      const x = cur.map((v, i) => fixe[i] ? v : ''), cnt = {}; x.forEach(id => { if (id) cnt[id] = (cnt[id] || 0) + 1; });
+      for (const i of libres) {
+        const {d, k} = slots[i], g = groupes.find(g => g.d === d), dj = new Set(groupes.filter(g2 => g2.d.at === d.at).flatMap(g2 => x.slice(g2.i0, g2.i0 + g2.d.n)));
+        const p1 = inf[x[g.i0]], c = ids.filter(id => !dj.has(id)).sort((a, b) => (cnt[a] || 0) - (cnt[b] || 0) + (k === 1 && p1 ? (inf[a].s !== p1.s) - (inf[b].s !== p1.s) : 0) + (Math.random() - .5) * .9);
+        x[i] = c[0] || ids[Math.floor(Math.random() * ids.length)]; cnt[x[i]] = (cnt[x[i]] || 0) + 1;
+      }
+      let s = score(x), T = 60;
+      const N = 26000;
+      for (let it = 0; it < N; it++, T *= Math.pow(.4 / 60, 1 / N)) {
+        const i = libres[Math.floor(Math.random() * libres.length)], old = x[i];
+        if (Math.random() < .5 && libres.length > 1) {
+          const j = libres[Math.floor(Math.random() * libres.length)]; if (x[j] === old) continue;
+          x[i] = x[j]; x[j] = old; const s2 = score(x); if (s2 <= s || Math.random() < Math.exp((s - s2) / T)) s = s2; else { x[j] = x[i]; x[i] = old; }
+        } else {
+          const nv = ids[Math.floor(Math.random() * ids.length)]; if (nv === old) continue;
+          x[i] = nv; const s2 = score(x); if (s2 <= s || Math.random() < Math.exp((s - s2) / T)) s = s2; else x[i] = old;
+        }
+      }
+      if (s < bestS) { bestS = s; best = x.slice(); }
+    }
+    let n = 0;
+    slots.forEach((sl, i) => { if (fixe[i]) return; const arr = A.a[sl.d.id] ??= []; if (arr[sl.k] !== best[i]) { if (arr[sl.k]) delete A.ok[sl.d.id + ':' + arr[sl.k]]; arr[sl.k] = best[i]; n++; } });
+    for (const d of pr) A.a[d.id].length = d.n;
+    return n;
+  }
+
+  // Points à revoir pour une démonstration
+  function alertes(E, C, d) {
+    const A = attrib(E, C), o = (A.a[d.id] || []).slice(0, d.n), P = new Set(participants(E, C).map(p => p.id)), out = [];
+    const el = id => E.eleves.find(p => p.id === id);
+    o.forEach((id, k) => { if (!id) return; const p = el(id); if (!p) out.push(`N°${k + 1} : élève supprimé`); else if (!P.has(id)) out.push(`N°${k + 1} : ${X().nomOf(p)} ne sera pas là`); });
+    if (o.filter(Boolean).length < d.n) out.push(`${d.n - o.filter(Boolean).length} place${d.n - o.filter(Boolean).length > 1 ? 's' : ''} à pourvoir`);
+    const autres = prog(E).filter(x => x.at === d.at && x.id !== d.id).flatMap(x => (A.a[x.id] || []).slice(0, x.n));
+    for (const id of new Set(o.filter(Boolean))) if (autres.includes(id)) out.push(`${X().nomOf(el(id) || {})} a déjà une démonstration à l’atelier ${d.at}`);
+    const [a, b] = o.map(el);
+    if (a && b) {
+      const r = regle(d), cpl = couple(a, b);
+      if (r === 'couple' && !cpl) out.push('la scène demande un couple (un frère et sa femme)');
+      else if (r !== 'couple' && X().soeur(a) !== X().soeur(b) && !cpl) out.push('N°1 et N°2 : un frère et une sœur qui ne sont pas mariés');
+      if (r === 'exp' && (annees(a) ?? 0) <= (annees(b) ?? 0)) out.push('le N°1 doit être le plus expérimenté');
+    }
+    return out;
+  }
+
+  /* ---------- Compteurs (onglet « Liste ») ---------- */
+  function compteurs(E, C) {
+    const A = attrib(E, C), pr = prog(E), ats = [...new Set(pr.map(d => d.at))].sort((a, b) => a - b);
+    const maxN = Object.fromEntries(ats.map(a => [a, Math.max(...pr.filter(d => d.at === a).map(d => d.n))])), nMax = Math.max(1, ...Object.values(maxN));
+    const c = {};
+    for (const d of pr) (A.a[d.id] || []).slice(0, d.n).forEach((id, k) => { if (!id) return; const x = c[id] ??= {}; x[d.at + '_' + k] = (x[d.at + '_' + k] || 0) + 1; x['t' + k] = (x['t' + k] || 0) + 1; x.tot = (x.tot || 0) + 1; });
+    return {ats, maxN, nMax, c};
+  }
+
+  /* ---------- Lettre d'attribution (PDF, une par démonstration) ---------- */
+  const champs = s => { const P = api.data.settings.profil || {}, v = {exp_email: P.email || '', exp_telephone: P.telephone || '', exp_prenom: P.prenom || '', exp_nom: (P.nom || '').toUpperCase(), exp_fonction: P.fonction || '', exp_entete: P.entete || ''};
+    return String(s || '').replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, k) => v[k] ?? '').replace(/\(\s*\)/g, '').replace(/\s+/g, ' ').trim(); };
+  async function lettreDoc(E, C, ds, doc) {
+    const {PDFDocument, StandardFonts, rgb} = window.PDFLib; doc ??= await PDFDocument.create();
+    const R = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold), I = await doc.embedFont(StandardFonts.HelveticaOblique);
+    const L = lettre(E), W = 595.28, Hh = 841.89, M = 56, T = s => App.pdf.clean(String(s ?? '').replace(/ /g, ' '));
+    const sig = L.sig !== false ? App.reunionPP?.signature?.() : '';
+    let sigImg = null;
+    if (sig) try { const b = Uint8Array.from(atob(sig.split(',')[1]), ch => ch.charCodeAt(0)); sigImg = /png/.test(sig) ? await doc.embedPng(b) : await doc.embedJpg(b); } catch (e) { sigImg = null; }
+    const wrap = (txt, f, sz, w) => { const out = []; for (const par of String(txt ?? '').replace(/\r/g, '').split('\n')) { let l = ''; for (const m of T(par).split(' ')) { const t = l ? l + ' ' + m : m; if (l && f.widthOfTextAtSize(t, sz) > w) { out.push(l); l = m; } else l = t; } out.push(l); } return out; };
+    const A = attrib(E, C), el = id => E.eleves.find(p => p.id === id);
+    for (const d of ds) {
+      const date = dateAt(C, d.jour), jour = date ? X().longDate(date).replace(/^./, c => c.toUpperCase()) : d.jour;
+      const parts = (A.a[d.id] || []).slice(0, d.n).map(el);
+      const rows = [['Jour', jour], ['Leçon', d.lecon], ['Devoir', d.devoir], ['Durée', d.duree], ['Cadre', d.cadre], ['Instructions', d.instr]];
+      const LW = 96, VX = M + LW, VW = W - M - VX;
+      // taille du texte : la plus grande qui tient sur une page
+      let sz = 11, plan;
+      for (; sz >= 7; sz -= .5) {
+        const lh = sz * 1.3, intro = wrap(champs(L.intro), R, sz, W - 2 * M), fin = wrap(champs(L.fin), R, sz + .5, W - 2 * M);
+        const rr = rows.map(([k, v]) => [k, wrap(v, k === 'Devoir' ? B : R, sz, VW)]);
+        const pp = parts.map((p, k) => [`N°${k + 1}`, p ? wrap([X().nomOf(p), X().tel(p), X().mail(p)].filter(Boolean).join('  ·  '), R, sz, VW - 30) : ['']]);
+        const h = 24 + 18 + 26 + lh + 6 + intro.length * lh + 14 + rr.reduce((t, [, l]) => t + l.length * lh + 5, 0) + pp.reduce((t, [, l]) => t + l.length * lh + 3, 0) + 18 + fin.length * lh * 1.05 + 18 + (sigImg ? 70 : 40);
+        plan = {lh, intro, fin, rr, pp};
+        if (h <= Hh - 2 * M) break;
+      }
+      const {lh, intro, fin, rr, pp} = plan, page = doc.addPage([W, Hh]), ink = rgb(.1, .1, .12);
+      let y = Hh - M;
+      const tw = B.widthOfTextAtSize(T(L.titre), 14); page.drawText(T(L.titre), {x: (W - tw) / 2, y: y - 14, size: 14, font: B, color: ink}); y -= 24;
+      const dj = T(new Date().toLocaleDateString('fr-FR', {day: 'numeric', month: 'long', year: 'numeric'})); page.drawText(dj, {x: (W - R.widthOfTextAtSize(dj, sz)) / 2, y: y - sz, size: sz, font: R, color: ink}); y -= 18 + 26;
+      page.drawText(T(champs(L.salut)), {x: M, y: y - sz, size: sz, font: R, color: ink}); y -= lh + 6;
+      for (const l of intro) { page.drawText(l, {x: M, y: y - sz, size: sz, font: R, color: ink}); y -= lh; }
+      y -= 14;
+      for (const [k, lines] of rr) {
+        page.drawText(T(k + ' :'), {x: M, y: y - sz, size: sz, font: B, color: ink});
+        lines.forEach((l, j) => page.drawText(l, {x: VX, y: y - sz - j * lh, size: sz, font: k === 'Devoir' ? B : R, color: ink})); y -= lines.length * lh + 5;
+      }
+      page.drawText(T('Participants :'), {x: M, y: y - sz, size: sz, font: B, color: ink});
+      for (const [n, lines] of pp) { page.drawText(n, {x: VX, y: y - sz, size: sz, font: B, color: ink}); lines.forEach((l, j) => page.drawText(l, {x: VX + 30, y: y - sz - j * lh, size: sz, font: R, color: ink})); y -= lines.length * lh + 3; }
+      y -= 18;
+      for (const l of fin) { page.drawText(l, {x: M, y: y - sz - .5, size: sz + .5, font: R, color: ink}); y -= lh * 1.05; }
+      y -= 18;
+      const xs = M + (W - 2 * M) * .45;
+      page.drawText(T(champs(L.formule)), {x: xs, y: y - sz, size: sz + .5, font: I, color: ink}); y -= lh + 4;
+      if (sigImg) { const w = Math.min(190, sigImg.width), h = sigImg.height * w / sigImg.width, hh = Math.min(h, 64), ww = w * hh / h; page.drawImage(sigImg, {x: xs, y: y - hh, width: ww, height: hh}); }
+      else page.drawText(T(champs(L.signe)), {x: xs, y: y - sz - 2, size: sz + 2, font: B, color: ink});
+    }
+    return doc;
+  }
+  const nomLettre = (E, C, d) => App.pdf.fileName(`ESP ${E.annee || ''} - ${X().libC(C)} - Atelier ${d.at} - ${d.devoir}`) + '.pdf';
+  async function lettrePdf(E, C, d) { return (await lettreDoc(E, C, [d])).save(); }
+
+  // Feuille des formateurs (sans les instructions) et tableau des participations : PDF paysage
+  async function formateursPdf(E, C) {
+    const {PDFDocument, StandardFonts, rgb} = window.PDFLib, doc = await PDFDocument.create(), R = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
+    const T = s => App.pdf.clean(String(s ?? '').replace(/ /g, ' ').replace(/\n/g, ' ')), W = 841.89, Hh = 595.28, M = 30, A = attrib(E, C), el = id => E.eleves.find(p => p.id === id);
+    const wrap = (s, f, sz, w) => { const out = []; let l = ''; for (const m of T(s).split(' ')) { const t = l ? l + ' ' + m : m; if (l && f.widthOfTextAtSize(t, sz) > w) { out.push(l); l = m; } else l = t; } out.push(l); return out; };
+    const cols = [['Devoir', 120], ['Durée', 70], ['Cadre', 0], ['N°1', 105], ['N°2', 105], ['N°3', 95], ['N°4', 95]];
+    cols[2][1] = W - 2 * M - cols.reduce((t, c) => t + c[1], 0);
+    const form = data(E).form[C.id] || {};
+    let page, y;
+    const nouvelle = () => { page = doc.addPage([W, Hh]); y = Hh - M; page.drawText(T(`École pour le service de pionnier ${E.annee || ''} — Classe ${X().libC(C)} — Ateliers (feuille des formateurs)`), {x: M, y: y - 13, size: 13, font: B, color: rgb(.12, .25, .4)}); y -= 24; };
+    nouvelle();
+    for (const at of [...new Set(prog(E).map(d => d.at))].sort((a, b) => a - b)) {
+      const ds = prog(E).filter(d => d.at === at), date = dateAt(C, ds[0].jour), f = (C.formateurs || [])[form[at]] || '';
+      if (y < M + 80) nouvelle();
+      page.drawRectangle({x: M, y: y - 16, width: W - 2 * M, height: 17, color: rgb(.88, .93, .98)});
+      page.drawText(T(`Atelier ${at} — ${date ? X().longDate(date) : ds[0].jour} — ${lecCourt(ds[0].lecon)}${f ? ' — formateur : ' + f.replace(/\s*\([^)]*\)\s*$/, '') : ''}`).slice(0, 170), {x: M + 4, y: y - 12, size: 9.5, font: B}); y -= 21;
+      let x = M; for (const [h, w] of cols) { page.drawText(h, {x: x + 2, y: y - 8, size: 8, font: B}); x += w; } y -= 12;
+      ds.forEach((d, i) => {
+        const o = (A.a[d.id] || []).slice(0, d.n).map(el), vals = [d.devoir, d.duree, d.cadre, ...[0, 1, 2, 3].map(k => o[k] ? X().nomOf(o[k]) : '')];
+        const L = vals.map((v, k) => wrap(v, k === 0 ? B : R, 8, cols[k][1] - 5).slice(0, 5)), h = Math.max(...L.map(l => l.length)) * 10 + 3;
+        if (y - h < M) { nouvelle(); }
+        if (i % 2) page.drawRectangle({x: M, y: y - h + 1, width: W - 2 * M, height: h, color: rgb(.95, .96, .98)});
+        let x2 = M; L.forEach((ls, k) => { ls.forEach((l, j) => page.drawText(l, {x: x2 + 2, y: y - 8 - j * 10, size: 8, font: k === 0 ? B : R})); x2 += cols[k][1]; }); y -= h;
+      });
+      y -= 10;
+    }
+    // tableau des participations
+    const P = participants(E, C), {ats, maxN, c} = compteurs(E, C);
+    page = doc.addPage([W, Hh]); y = Hh - M;
+    page.drawText(T(`Classe ${X().libC(C)} — participations aux ateliers`), {x: M, y: y - 13, size: 13, font: B, color: rgb(.12, .25, .4)}); y -= 26;
+    const cc = [['Pionnier', 150], ['Âge', 34], ['Ans.', 40]]; ats.forEach(a => { for (let k = 0; k < maxN[a]; k++) cc.push([`A${a} P${k + 1}`, 34]); }); cc.push(['Total', 36]);
+    let x = M; for (const [h, w] of cc) { page.drawText(h, {x: x + 2, y: y - 8, size: 7.5, font: B}); x += w; } y -= 13;
+    P.forEach((p, i) => {
+      if (y < M + 12) { page = doc.addPage([W, Hh]); y = Hh - M; }
+      if (i % 2) page.drawRectangle({x: M, y: y - 10, width: cc.reduce((t, c2) => t + c2[1], 0), height: 11, color: rgb(.95, .96, .98)});
+      const v = [X().nomOf(p), age(p) ?? '', anTxt(annees(p))]; ats.forEach(a => { for (let k = 0; k < maxN[a]; k++) v.push(c[p.id]?.[a + '_' + k] || ''); }); v.push(c[p.id]?.tot || 0);
+      let x2 = M; v.forEach((t, k) => { page.drawText(T(t), {x: x2 + 2, y: y - 8, size: 8, font: k === 0 || k === v.length - 1 ? B : R}); x2 += cc[k][1]; }); y -= 11;
+    });
+    return doc.save();
+  }
+
+  /* ---------- Envoi (préparé, jamais automatique) ---------- */
+  async function envoyer(E, C, d) {
+    const A = attrib(E, C), o = (A.a[d.id] || []).slice(0, d.n).map(id => E.eleves.find(p => p.id === id)).filter(Boolean);
+    const bytes = await lettrePdf(E, C, d), nom = nomLettre(E, C, d), blob = new Blob([bytes], {type: 'application/pdf'}), file = new File([blob], nom, {type: 'application/pdf'});
+    const canShare = !!(navigator.canShare && navigator.canShare({files: [file]})), date = dateAt(C, d.jour);
+    const subj = `École pour le service de pionnier — atelier ${d.at} (${date ? X().court(date) : d.jour}) : ${d.devoir}`;
+    const body = `Bonjour,\n\nTu trouveras ci-joint le devoir qui t’est attribué pour l’atelier ${d.at} de l’École pour le service de pionnier (${date ? X().longDate(date) : d.jour}) : ${d.devoir}.\n\nMerci de me confirmer que tu l’acceptes.\n\nFraternellement,\n${champs('{{exp_prenom}} {{exp_nom}}')}`;
+    const html = `<p class="small muted" style="margin-top:0">📕 <strong>${api.esc(nom)}</strong></p>
+      <div class="small" style="margin-bottom:4px"><strong>Destinataires</strong></div>
+      <div style="border:1px solid var(--line);border-radius:6px;padding:4px 8px">${o.map(p => `<label class="row small" style="gap:6px;padding:2px 0"><input type="checkbox" data-to="${api.esc(X().mail(p))}" ${X().mail(p) ? 'checked' : 'disabled'}> ${api.esc(X().nomOf(p))} <span class="muted">${api.esc(X().mail(p) || 'pas de mail')}</span></label>`).join('')}</div>
+      <label class="field" style="margin-top:8px"><span>Objet</span><input type="text" id="mSubj" value="${api.esc(subj)}"></label>
+      <label class="field"><span>Message</span><textarea id="mBody" rows="7">${api.esc(body)}</textarea></label>
+      <p class="small muted" style="margin:6px 0 0">Rien ne part sans vous : ${canShare ? '« Partager avec la pièce jointe » ouvre Mail ou Gmail avec la lettre jointe (les adresses sont copiées : collez-les dans « À »). ' : ''}« Ouvrir la messagerie » prépare le mail adressé et télécharge la lettre, à joindre.</p>`;
+    const read = el => ({to: api.$$('input[data-to]:checked', el).map(i => i.dataset.to).filter(Boolean), subj: api.$('#mSubj', el).value, body: api.$('#mBody', el).value});
+    return api.modal({title: 'Envoyer la lettre d’attribution', wide: true, body: html, actions: [
+      {label: 'Annuler', value: null},
+      {label: 'Ouvrir la messagerie', onClick: el => { const m = read(el); api.download(nom, blob); setTimeout(() => location.href = `mailto:${m.to.map(encodeURIComponent).join(',')}?subject=${encodeURIComponent(m.subj)}&body=${encodeURIComponent(m.body)}`, 600); return 'ok'; }},
+      ...(canShare ? [{label: 'Partager avec la pièce jointe', kind: 'primary', onClick: async el => { const m = read(el); try { await navigator.clipboard?.writeText(m.to.join(', ')); } catch (e) { /* rien */ }
+        try { await navigator.share({files: [file], title: m.subj, text: m.body}); return 'ok'; } catch (e) { return false; } }}] : [])]});
+  }
+
+  /* ---------- Modifier une démonstration / la lettre ---------- */
+  async function editDemo(E, d) {
+    const nouveau = !d; d ??= {id: api.uid(), at: 1, jour: '', lecon: '', devoir: '', duree: '', cadre: '', instr: '', n: 2, ordre: data(E).prog.length};
+    const v = k => api.esc(d[k] ?? '');
+    const r = await api.modal({title: nouveau ? 'Nouvelle démonstration' : `Démonstration : ${d.devoir}`, wide: true, body: `<form class="form-grid" onsubmit="return false">
+      <label class="field"><span>Atelier n°</span><input type="number" name="at" min="1" max="9" value="${v('at')}"></label>
+      <label class="field"><span>Jour</span><select name="jour">${['', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'].map(j => `<option ${api.norm(j) === api.norm(d.jour || '') ? 'selected' : ''}>${j}</option>`).join('')}</select></label>
+      <label class="field wide"><span>Leçon</span><input type="text" name="lecon" value="${v('lecon')}"></label>
+      <label class="field"><span>Devoir</span><input type="text" name="devoir" value="${v('devoir')}"></label>
+      <label class="field"><span>Durée</span><input type="text" name="duree" value="${v('duree')}"></label>
+      <label class="field wide"><span>Cadre</span><input type="text" name="cadre" value="${v('cadre')}"></label>
+      <label class="field wide"><span>Instructions</span><textarea name="instr" rows="8">${v('instr')}</textarea></label>
+      <label class="field"><span>Participants</span><select name="n">${[1, 2, 3, 4].map(n => `<option ${n === d.n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label class="field"><span>Règle pour les participants</span><select name="regle"><option value="auto">Automatique (d’après le texte : ${({couple: 'un couple', exp: 'expérimenté + nouveau', '': 'aucune'})[regleAuto(d)]})</option>
+        <option value="" ${d.regle === '' ? 'selected' : ''}>Aucune (N°1 et N°2 du même sexe)</option><option value="couple" ${d.regle === 'couple' ? 'selected' : ''}>Un couple (frère N°1 et sa femme N°2)</option><option value="exp" ${d.regle === 'exp' ? 'selected' : ''}>N°1 expérimenté, N°2 nouveau</option></select></label></form>`,
+      actions: [{label: 'Annuler', value: null}, ...(nouveau ? [] : [{label: 'Supprimer', kind: 'danger', value: 'del'}]), {label: 'Enregistrer', kind: 'primary', onClick: b => {
+        const f = api.$('form', b); for (const k of ['jour', 'lecon', 'devoir', 'duree', 'cadre', 'instr']) d[k] = f[k].value.trim();
+        d.at = Math.max(1, parseInt(f.at.value, 10) || 1); d.n = +f.n.value; if (f.regle.value === 'auto') delete d.regle; else d.regle = f.regle.value;
+        if (!d.devoir) { api.toast('Indiquez le devoir (par exemple « N°1 Démonstration »).', 'error'); return false; } return 'ok'; }}]});
+    if (r === 'del') { if (!await api.confirm('Supprimer', `Supprimer la démonstration « ${d.devoir} » et ses attributions ?`, 'Supprimer', true)) return false; data(E).prog = data(E).prog.filter(x => x !== d); for (const c of Object.values(data(E).cls)) delete c.a?.[d.id]; api.save(); return true; }
+    if (r !== 'ok') return false;
+    if (nouveau) data(E).prog.push(d);
+    for (const c of Object.values(data(E).cls)) if (c.a?.[d.id]) c.a[d.id].length = d.n;
+    api.save(); return true;
+  }
+  async function editLettre(E) {
+    const L = lettre(E), v = k => api.esc(L[k] ?? '');
+    const r = await api.modal({title: 'Lettre d’attribution (ateliers)', wide: true, body: `<form class="stack" onsubmit="return false">
+      <label class="field"><span>Titre</span><input type="text" name="titre" value="${v('titre')}"></label>
+      <label class="field"><span>Salutation</span><input type="text" name="salut" value="${v('salut')}"></label>
+      <label class="field"><span>Introduction</span><textarea name="intro" rows="4">${v('intro')}</textarea></label>
+      <p class="small muted" style="margin:0">Puis, pour chaque démonstration : jour (avec la date de la classe), leçon, devoir, durée, cadre, instructions et participants (nom, portable, mail).</p>
+      <label class="field"><span>Conclusion</span><textarea name="fin" rows="3">${v('fin')}</textarea></label>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><label class="field" style="flex:1"><span>Formule</span><input type="text" name="formule" value="${v('formule')}"></label>
+        <label class="field" style="flex:1"><span>Signataire (si pas de signature)</span><input type="text" name="signe" value="${v('signe')}"></label></div>
+      <label class="row small"><input type="checkbox" name="sig" ${L.sig !== false ? 'checked' : ''}> Mettre ma signature (image de mon profil, réglée dans « Réunion des pionniers »)</label>
+      <p class="small muted" style="margin:0">{{exp_email}}, {{exp_telephone}}, {{exp_prenom}}, {{exp_nom}} : remplacés par les informations de votre profil (Paramètres).</p></form>`,
+      actions: [{label: 'Annuler', value: null}, {label: 'Texte neutre', value: 'reset'}, {label: 'Enregistrer', kind: 'primary', onClick: b => { const f = api.$('form', b), o = {};
+        for (const k of ['titre', 'salut', 'intro', 'fin', 'formule', 'signe']) o[k] = f[k].value.trim(); o.sig = f.sig.checked; return o; }}]});
+    if (!r) return false;
+    data(E).lettre = r === 'reset' ? {} : r; api.save(); return true;
+  }
+
+  /* ---------- Écran ---------- */
+  function view(E, st) {
+    const X0 = X(), D = data(E), pr = prog(E);
+    if (!E.classes.length) return `<div class="card"><p class="muted" style="margin:0">Créez d’abord les classes de l’école (onglet « Classes et invitations »).</p></div>`;
+    const C = E.classes.find(c => c.id === st.atC) || E.classes[0]; st.atC = C.id;
+    const A = attrib(E, C), P = participants(E, C), tous = X0.actifs(E).filter(p => p.classe === C.id);
+    const sansRep = tous.filter(p => !p.rep).length, abs = tous.filter(p => X0.presence(p) === 'non').length;
+    const ats = [...new Set(pr.map(d => d.at))].sort((a, b) => a - b), places = pr.reduce((t, d) => t + d.n, 0);
+    const el = id => E.eleves.find(p => p.id === id), {maxN, c} = compteurs(E, C);
+    const nbAlertes = pr.reduce((t, d) => t + alertes(E, C, d).length, 0);
+    const tri = [...P].sort((a, b) => (c[a.id]?.tot || 0) - (c[b.id]?.tot || 0) || a.nom.localeCompare(b.nom, 'fr'));
+    const opt = (sel, d) => `<option value="">—</option>${tri.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${api.esc(X0.nomOf(p))} (${c[p.id]?.tot || 0})</option>`).join('')}${sel && !P.some(p => p.id === sel) ? `<option value="${sel}" selected>⚠ ${api.esc(X0.nomOf(el(sel) || {prenom: '?', nom: ''}))}</option>` : ''}`;
+    const L = lettre(E);
+    return `
+      <div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center">
+        ${E.classes.length > 1 ? `<label class="row small">Classe <select id="aC" style="width:auto;font-weight:600">${E.classes.map(x => `<option value="${x.id}" ${x.id === C.id ? 'selected' : ''}>${api.esc(X0.libC(x))}</option>`).join('')}</select></label>` : `<strong>Classe ${api.esc(X0.libC(C))}</strong>`}
+        <span class="small muted">${api.esc(X0.datesTxt(C.debut, C.fin))}</span><span style="flex:1"></span>
+        <button class="btn" id="aImp" title="Votre classeur des ateliers : le programme (onglet avec les colonnes Devoir et Instruction), la liste des pionniers (âge, années de service) et le « Masque vierge » de la lettre">Importer depuis Excel…</button></div>
+
+      <div class="card stack" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Pionniers de la classe</strong>
+        <label class="row small"><input type="checkbox" id="aConf" ${D.confirmes ? 'checked' : ''}> Seulement ceux qui ont confirmé leur présence</label></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><span class="pill" style="background:#e3f4e4;color:#1e6b25">${P.length} participant${P.length > 1 ? 's' : ''}</span>${abs ? `<span class="pill" style="background:#fde2e1;color:#a61b1b">${abs} absent${abs > 1 ? 's' : ''}</span>` : ''}${sansRep ? `<span class="pill" style="background:#fff4d6;color:#7a5600">${sansRep} sans réponse</span>` : ''}
+          ${pr.length ? `<span class="pill" style="background:#eef4fb">${places} places pour ${P.length} → ${P.length ? (places / P.length).toLocaleString('fr-FR', {maximumFractionDigits: 1}) : '—'} participation${places / (P.length || 1) >= 2 ? 's' : ''} chacun</span>` : ''}</div>
+        ${sansRep ? `<div class="notice warn small" style="margin:0">La liste n’est pas encore finalisée : ${sansRep} pionnier${sansRep > 1 ? 's n’ont' : ' n’a'} pas répondu à l’invitation. Vous pouvez préparer les ateliers ; refaites l’attribution quand tous auront répondu (les places des absents se libèrent).</div>` : ''}</div>
+
+      <div class="card stack" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Programme et attributions${pr.length ? ` (${pr.length} démonstrations, ${ats.length} ateliers)` : ''}</strong>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="aAdd">+ Démonstration</button>
+          ${pr.length ? `<button class="btn" id="aComp" title="Remplit les places vides et celles des absents ; garde vos choix">Compléter</button><button class="btn primary" id="aAuto" title="Refait toutes les attributions de la classe">↻ Tout attribuer</button>` : ''}</div></div>
+        ${!pr.length ? `<p class="small muted" style="margin:0">Importez votre classeur des ateliers (onglet « Base de données » ou « Attributions ») ou ajoutez les démonstrations une à une. Chaque démonstration : atelier, jour, leçon, devoir, durée, cadre, instructions et nombre de participants (1 à 4).</p>`
+          : `<p class="small muted" style="margin:0">Attribution automatique : même nombre de participations pour chacun (une de plus au plus), une seule démonstration par atelier, chacun N°1 à son tour ; N°1 et N°2 du même sexe sauf un couple ; couple exigé pour « un frère et sa femme » ; pionnier expérimenté en N°1 avec un nouveau quand la scène le dit, binômes qui mêlent l’expérience (années de service), sans refaire les mêmes binômes. Entre parenthèses : participations déjà attribuées. ✔ : le pionnier a accepté son devoir.</p>
+          ${nbAlertes ? `<div class="notice warn small" style="margin:0">${nbAlertes} point${nbAlertes > 1 ? 's' : ''} à revoir (en orange ci-dessous).</div>` : ''}
+          <div class="table-wrap"><table class="list zebra"><thead><tr><th>Devoir</th><th>Participants</th><th></th></tr></thead><tbody>
+          ${ats.map(at => { const ds = pr.filter(d => d.at === at), date = dateAt(C, ds[0].jour), fi = D.form[C.id]?.[at];
+            return `<tr><td colspan="3" style="background:#e9f1fb"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>Atelier ${at} — ${api.esc(date ? X0.longDate(date) : ds[0].jour || '')}</strong>
+                <span class="small">${api.esc(lecCourt(ds[0].lecon))}</span>${(C.formateurs || []).filter(Boolean).length ? `<label class="row small">Formateur <select data-form="${at}" style="width:auto"><option value="">—</option>${(C.formateurs || []).map((f, i) => f ? `<option value="${i}" ${String(fi) === String(i) ? 'selected' : ''}>${api.esc(String(f).replace(/\s*\([^)]*\)\s*$/, ''))}</option>` : '').join('')}</select></label>` : ''}</div></td></tr>
+              ${ds.map(d => { const al = alertes(E, C, d), o = A.a[d.id] || [], r = regle(d);
+                return `<tr data-d="${d.id}"><td style="max-width:330px"><strong>${api.esc(d.devoir)}</strong> <span class="small muted">${api.esc(d.duree)}</span>${r ? ` <span class="pill" style="background:#f3ecfb;color:#5b2d91" title="Règle pour les participants">${r === 'couple' ? 'couple' : 'expérimenté → nouveau'}</span>` : ''}
+                    <div class="small muted" title="${api.esc(d.instr)}">${api.esc(d.cadre)}</div>${al.length ? `<div class="small" style="color:#a85a00">⚠ ${al.map(api.esc).join(' · ')}</div>` : ''}</td>
+                  <td>${Array.from({length: d.n}, (_, k) => `<div class="row" style="gap:4px;margin:2px 0;flex-wrap:nowrap"><span class="small muted" style="width:28px">N°${k + 1}</span><select data-slot="${k}" style="width:auto;max-width:240px">${opt(o[k] || '', d)}</select>
+                      ${o[k] ? `<label class="small" title="A accepté son devoir"><input type="checkbox" data-ok="${o[k]}" ${A.ok[d.id + ':' + o[k]] ? 'checked' : ''}> ✔</label><button class="btn ghost" data-rempl="${k}" title="Proposer quelqu’un d’autre pour cette place" style="padding:2px 6px">⟳</button>` : ''}</div>`).join('')}</td>
+                  <td style="white-space:nowrap"><button class="btn ghost" data-ed title="Modifier la démonstration">✏️</button> <button class="btn" data-pdf ${o.slice(0, d.n).some(Boolean) ? '' : 'disabled'}>Lettre PDF</button> <button class="btn" data-mail ${o.slice(0, d.n).some(Boolean) ? '' : 'disabled'} title="Préparer le mail aux participants (rien ne part sans vous)">✉</button></td></tr>`; }).join('')}`; }).join('')}
+          </tbody></table></div>`}</div>
+
+      ${pr.length ? `<div class="card stack" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Participations par pionnier</strong><span class="small muted">Âge et années de service : modifiables, ils servent aux associations</span></div>
+        <div class="table-wrap"><table class="list zebra"><thead><tr><th>Pionnier</th><th>Assemblée</th><th>Âge</th><th>Années de service</th>${ats.map(a => `<th colspan="${maxN[a]}" style="text-align:center;border-left:1px solid var(--line)">Atelier ${a}</th>`).join('')}<th style="border-left:1px solid var(--line)">P1</th><th>Total</th><th>Remarque</th></tr>
+          <tr><th></th><th></th><th></th><th></th>${ats.map(a => Array.from({length: maxN[a]}, (_, k) => `<th class="small" style="text-align:center;${k ? '' : 'border-left:1px solid var(--line)'}">P${k + 1}</th>`).join('')).join('')}<th style="border-left:1px solid var(--line)"></th><th></th><th></th></tr></thead><tbody>
+          ${P.map(p => { const x = c[p.id] || {}, tot = x.tot || 0, cible = places / (P.length || 1), loin = Math.abs(tot - cible) >= 1;
+            return `<tr data-p="${p.id}"><td style="white-space:nowrap"><strong>${api.esc(X0.nomOf(p))}</strong> <span class="small muted">${X0.soeur(p) ? 'S' : 'F'}${X0.fonction(p) ? ' · ' + api.esc(X0.fonction(p) === 'Ancien' ? 'A' : X0.fonction(p) === 'Assistant' ? 'Ass' : X0.fonction(p)) : ''}${p.ps ? ' · PS' : ''}</span></td><td class="small">${api.esc(p.asm || '')}</td>
+              <td><input type="number" data-age min="10" max="110" value="${age(p) ?? ''}" style="width:62px" ${agePers(p) != null ? 'title="D’après la date de naissance de l’annuaire"' : ''}></td><td><input type="number" data-an min="0" max="80" step="0.5" value="${annees(p) ?? ''}" style="width:62px"></td>
+              ${ats.map(a => Array.from({length: maxN[a]}, (_, k) => `<td style="text-align:center;${k ? '' : 'border-left:1px solid var(--line)'}">${x[a + '_' + k] ? `<strong>${x[a + '_' + k]}</strong>` : '<span class="muted">0</span>'}</td>`).join('')).join('')}
+              <td style="text-align:center;border-left:1px solid var(--line)">${x.t0 || 0}</td><td style="text-align:center"><span class="pill" style="${loin ? 'background:#fff4d6;color:#7a5600' : 'background:#e3f4e4;color:#1e6b25'}">${tot}</span></td>
+              <td><input type="text" data-rq value="${api.esc(p.rq || '')}" placeholder="—" style="width:150px"></td></tr>`; }).join('')}
+          </tbody></table></div></div>
+
+      <div class="card stack"><strong>Lettres d’attribution</strong>
+        <p class="small muted" style="margin:0">Une lettre par démonstration, adressée à tous ses participants : jour et date de la classe, leçon, devoir, durée, cadre, instructions, puis les participants avec leur portable et leur mail. ${L.titre ? `Titre : « ${api.esc(L.titre)} ».` : ''}</p>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="aLet">Modifier le texte de la lettre</button><button class="btn primary" id="aZip">Toutes les lettres (ZIP)</button><button class="btn" id="aUn">Toutes dans un seul PDF</button><button class="btn" id="aForm" title="Programme par atelier avec les participants, sans les instructions, puis le tableau des participations">Feuille des formateurs (PDF)</button></div></div>` : ''}`;
+  }
+
+  function bind(el, E, st, draw) {
+    const X0 = X(), C = E.classes.find(c => c.id === st.atC); if (!C) return;
+    const A = attrib(E, C), save = () => api.save(), D = data(E);
+    const busy = async (btn, f) => { const t = btn.textContent; btn.disabled = true; btn.textContent = '…'; await new Promise(r => setTimeout(r, 30)); try { await f(); } finally { btn.disabled = false; btn.textContent = t; } };
+    api.$('#aC', el)?.addEventListener('change', e => { st.atC = e.target.value; draw(); });
+    api.$('#aImp', el)?.addEventListener('click', async () => { if (await importer(E)) draw(); });
+    api.$('#aConf', el)?.addEventListener('change', e => { D.confirmes = e.target.checked; save(); draw(); });
+    api.$('#aAdd', el)?.addEventListener('click', async () => { if (await editDemo(E, null)) draw(); });
+    api.$('#aComp', el)?.addEventListener('click', e => busy(e.target, () => { const n = attribuer(E, C, {garder: true}); save(); api.toast(n ? `${n} place${n > 1 ? 's' : ''} attribuée${n > 1 ? 's' : ''}.` : 'Toutes les places sont déjà attribuées.'); draw(); }));
+    api.$('#aAuto', el)?.addEventListener('click', e => busy(e.target, async () => {
+      const deja = Object.values(A.a).some(a => a.some(Boolean));
+      if (deja && !await api.confirm('Tout attribuer', 'Refaire toutes les attributions de la classe ? Vos choix manuels et les confirmations seront remplacés. (« Compléter » garde vos choix.)', 'Tout refaire')) return;
+      if (deja) A.ok = {};
+      attribuer(E, C, {garder: false}); save(); api.toast('Attributions faites : vérifiez-les, chaque place reste modifiable.'); draw(); }));
+    for (const s of api.$$('[data-form]', el)) s.addEventListener('change', e => { (D.form[C.id] ??= {})[s.dataset.form] = e.target.value === '' ? undefined : +e.target.value; save(); });
+    for (const tr of api.$$('tr[data-d]', el)) {
+      const d = D.prog.find(x => x.id === tr.dataset.d); if (!d) continue;
+      for (const s of api.$$('select[data-slot]', tr)) s.addEventListener('change', e => { const arr = A.a[d.id] ??= []; const k = +s.dataset.slot; if (arr[k]) delete A.ok[d.id + ':' + arr[k]]; arr[k] = e.target.value; arr.length = Math.max(arr.length, d.n); save(); draw(); });
+      for (const b of api.$$('[data-ok]', tr)) b.addEventListener('change', e => { if (e.target.checked) A.ok[d.id + ':' + b.dataset.ok] = true; else delete A.ok[d.id + ':' + b.dataset.ok]; save(); });
+      for (const b of api.$$('[data-rempl]', tr)) b.addEventListener('click', () => {
+        const k = +b.dataset.rempl, arr = A.a[d.id], avant = arr[k]; delete A.ok[d.id + ':' + avant];
+        // autre candidat que l'actuel : on l'exclut le temps du calcul
+        const sauf = E.eleves.find(p => p.id === avant), ex = sauf?.exclu; if (sauf) sauf.exclu = true;
+        try { attribuer(E, C, {seule: {d: d.id, k}}); } finally { if (sauf) { if (ex) sauf.exclu = ex; else delete sauf.exclu; } }
+        save(); const p = E.eleves.find(x => x.id === arr[k]); api.toast(p && arr[k] !== avant ? `Proposé : ${X0.nomOf(p)}` : 'Personne d’autre ne convient mieux.'); draw(); });
+      api.$('[data-ed]', tr)?.addEventListener('click', async () => { if (await editDemo(E, d)) draw(); });
+      api.$('[data-pdf]', tr)?.addEventListener('click', e => busy(e.target, async () => api.download(nomLettre(E, C, d), new Blob([await lettrePdf(E, C, d)], {type: 'application/pdf'}))));
+      api.$('[data-mail]', tr)?.addEventListener('click', () => envoyer(E, C, d));
+    }
+    for (const tr of api.$$('tr[data-p]', el)) {
+      const p = E.eleves.find(x => x.id === tr.dataset.p); if (!p) continue;
+      api.$('[data-age]', tr)?.addEventListener('change', e => { const v = e.target.value; if (v === '') delete p.age; else p.age = +v; save(); });
+      api.$('[data-an]', tr)?.addEventListener('change', e => { const v = e.target.value; if (v === '') delete p.annees; else p.annees = +v; save(); });
+      api.$('[data-rq]', tr)?.addEventListener('change', e => { p.rq = e.target.value.trim(); if (!p.rq) delete p.rq; save(); });
+    }
+    api.$('#aLet', el)?.addEventListener('click', async () => { if (await editLettre(E)) draw(); });
+    const avec = () => prog(E).filter(d => (A.a[d.id] || []).slice(0, d.n).some(Boolean));
+    api.$('#aZip', el)?.addEventListener('click', e => busy(e.target, async () => {
+      const ds = avec(); if (!ds.length) return api.toast('Aucune démonstration attribuée.', 'error');
+      const files = []; for (const d of ds) files.push({name: nomLettre(E, C, d), bytes: new Uint8Array(await lettrePdf(E, C, d))});
+      api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X0.libC(C)} - lettres des ateliers`) + '.zip', App.files.zip(files));
+    }));
+    api.$('#aUn', el)?.addEventListener('click', e => busy(e.target, async () => {
+      const ds = avec(); if (!ds.length) return api.toast('Aucune démonstration attribuée.', 'error');
+      api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X0.libC(C)} - lettres des ateliers`) + '.pdf', new Blob([await (await lettreDoc(E, C, ds)).save()], {type: 'application/pdf'}));
+    }));
+    api.$('#aForm', el)?.addEventListener('click', e => busy(e.target, async () => api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X0.libC(C)} - ateliers (formateurs)`) + '.pdf', new Blob([await formateursPdf(E, C)], {type: 'application/pdf'}))));
+  }
+
+  return {view, bind, importer, attribuer, alertes, compteurs, participants, dateAt, lettrePdf, lettreDoc, formateursPdf, prog, data, regle, couple, nombre};
+})();
