@@ -337,11 +337,11 @@ App.espAteliers = (() => {
       <label class="field"><span>À</span><input type="text" id="mTo" value="${api.esc(m0)}" placeholder="pas de mail pour ${api.esc(X().nomOf(p))}"></label>
       <label class="field"><span>Objet</span><input type="text" id="mSubj" value="${api.esc(subj)}"></label>
       <label class="field"><span>Message</span><textarea id="mBody" rows="9">${api.esc(body)}</textarea></label>
-      <p class="small muted" style="margin:6px 0 0">Rien ne part sans vous : ${canShare ? '« Partager avec la pièce jointe » ouvre Mail ou Gmail avec les lettres jointes (l’adresse est copiée : collez-la dans « À »). ' : ''}« Ouvrir la messagerie » prépare le mail adressé et télécharge les lettres, à joindre.</p>`;
+      <p class="small muted" style="margin:6px 0 0">Rien ne part sans vous : ${canShare ? '« Partager avec la pièce jointe » ouvre Mail ou Gmail avec les lettres jointes (l’adresse est copiée : collez-la dans « À »). ' : ''}« ${App.mailer.libelle()} » prépare le mail adressé et télécharge les lettres, à joindre.</p>`;
     const read = el => ({to: api.$('#mTo', el).value.split(/[,;\s]+/).filter(x => /@/.test(x)), subj: api.$('#mSubj', el).value, body: api.$('#mBody', el).value});
     return api.modal({title: `Lettres d’attribution — ${X().nomOf(p)}`, wide: true, body: html, actions: [
       {label: 'Annuler', value: null},
-      {label: 'Ouvrir la messagerie', onClick: el => { const m = read(el); api.download(nom, blob); setTimeout(() => location.href = `mailto:${m.to.map(encodeURIComponent).join(',')}?subject=${encodeURIComponent(m.subj)}&body=${encodeURIComponent(m.body)}`, 600); return 'ok'; }},
+      {label: App.mailer.libelle(), onClick: el => { const m = read(el); App.mailer.envoyer({to: m.to, subj: m.subj, body: m.body, blob, fileName: nom}); return 'ok'; }},
       ...(canShare ? [{label: 'Partager avec la pièce jointe', kind: 'primary', onClick: async el => { const m = read(el); try { await navigator.clipboard?.writeText(m.to.join(', ')); } catch (e) { /* rien */ }
         try { await navigator.share({files: [file], title: m.subj, text: m.body}); return 'ok'; } catch (e) { return false; } }}] : [])]});
   }
@@ -611,9 +611,9 @@ App.espAteliers = (() => {
       const subj = `École pour le service de pionnier — répétitions des ateliers`, body = `Bonjour,\n\nTu trouveras ci-joint le programme des répétitions des ateliers sur Zoom.\n\nFraternellement,\n${champs('{{exp_prenom}} {{exp_nom}}')}`;
       await api.modal({title: 'Envoyer le programme des répétitions', wide: true, body: `<p class="small muted" style="margin-top:0">📕 <strong>${api.esc(nom())}</strong> · ${P.length} destinataire${P.length > 1 ? 's' : ''} (en copie cachée)</p>
         <label class="field"><span>Objet</span><input type="text" id="mSubj" value="${api.esc(subj)}"></label><label class="field"><span>Message</span><textarea id="mBody" rows="6">${api.esc(body)}</textarea></label>
-        <p class="small muted" style="margin:6px 0 0">Rien ne part sans vous. ${canShare ? '« Partager » ouvre Mail ou Gmail avec le PDF joint ; les adresses sont copiées : collez-les en copie cachée. ' : ''}« Ouvrir la messagerie » prépare le mail (adresses en copie cachée) et télécharge le PDF, à joindre.</p>`,
+        <p class="small muted" style="margin:6px 0 0">Rien ne part sans vous. ${canShare ? '« Partager » ouvre Mail ou Gmail avec le PDF joint ; les adresses sont copiées : collez-les en copie cachée. ' : ''}« ${App.mailer.libelle()} » prépare le mail (adresses en copie cachée) et télécharge le PDF, à joindre.</p>`,
         actions: [{label: 'Annuler', value: null},
-          {label: 'Ouvrir la messagerie', onClick: b => { api.download(nom(), blob); const s1 = api.$('#mSubj', b).value, b1 = api.$('#mBody', b).value; setTimeout(() => location.href = `mailto:?bcc=${P.map(p => encodeURIComponent(X().mail(p))).join(',')}&subject=${encodeURIComponent(s1)}&body=${encodeURIComponent(b1)}`, 600); return 'ok'; }},
+          {label: App.mailer.libelle(), onClick: b => { App.mailer.envoyer({to: [], bcc: P.map(p => X().mail(p)), subj: api.$('#mSubj', b).value, body: api.$('#mBody', b).value, blob, fileName: nom()}); return 'ok'; }},
           ...(canShare ? [{label: 'Partager avec la pièce jointe', kind: 'primary', onClick: async b => { try { await navigator.clipboard?.writeText(P.map(p => X().mail(p)).join(', ')); } catch (e) { /* rien */ } try { await navigator.share({files: [file], title: api.$('#mSubj', b).value, text: api.$('#mBody', b).value}); return 'ok'; } catch (e) { return false; } }}] : [])]});
     });
   }

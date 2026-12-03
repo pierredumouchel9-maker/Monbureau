@@ -21,18 +21,44 @@ App.mailer = (() => {
       <label class="field" style="margin-top:8px"><span>Autres adresses (séparées par des virgules)</span><input type="text" id="mOther"></label>
       <label class="field"><span>Objet</span><input type="text" id="mSubj" value="${api.esc(subject)}"></label>
       <label class="field"><span>Message</span><textarea id="mBody" rows="6">${api.esc(body)}</textarea></label>
-      <p class="small muted" style="margin:6px 0 0">${canShare ? '« Partager avec la pièce jointe » ouvre Mail ou Gmail avec le PDF joint ; les adresses sont copiées : collez-les dans « À ». ' : ''}« Ouvrir la messagerie » prépare le mail et télécharge le PDF : joignez-le avant d’envoyer.</p>`;
+      <p class="small muted" style="margin:6px 0 0">${canShare ? '« Partager avec la pièce jointe » ouvre Mail ou Gmail avec le PDF joint ; les adresses sont copiées : collez-les dans « À ». ' : ''}« ${libelle()} » prépare le mail et télécharge le PDF : joignez-le avant d’envoyer.</p>`;
     const read = el => ({to: [...api.$$('input[data-to]:checked', el).map(i => i.dataset.to), ...api.$('#mOther', el).value.split(/[,;\s]+/).filter(x => /@/.test(x))],
       subj: api.$('#mSubj', el).value, body: api.$('#mBody', el).value});
     return api.modal({title: 'Envoyer par mail', body: html, wide: true, actions: [
       {label: 'Annuler', value: null},
-      {label: 'Ouvrir la messagerie', onClick: el => { const m = read(el); api.download(fileName, blob);
-        setTimeout(() => location.href = `mailto:${m.to.map(encodeURIComponent).join(',')}?subject=${encodeURIComponent(m.subj)}&body=${encodeURIComponent(m.body)}`, 600); return 'mailto'; }},
+      {label: libelle(), onClick: el => { const m = read(el); return envoyer({to: m.to, subj: m.subj, body: m.body, blob, fileName}); }},
       ...(canShare ? [{label: 'Partager avec la pièce jointe', kind: 'primary', onClick: el => { const m = read(el);
         if (m.to.length && navigator.clipboard) navigator.clipboard.writeText(m.to.join(', ')).catch(() => {});
         navigator.share({files: [file], title: m.subj, text: m.body}).then(() => api.toast(m.to.length ? 'Adresses copiées : collez-les dans « À » avant d’envoyer.' : 'Partage ouvert'))
           .catch(e => { if (e.name !== 'AbortError') api.toast('Partage impossible : ' + e.message, 'error'); });
         return 'share'; }}] : [])]});
   }
-  return {open};
+  /* ----- Envoi : application Mail de l'appareil (mailto) ou messagerie web choisie dans les Paramètres.
+     Messagerie web : la pièce jointe est téléchargée, la messagerie s'ouvre dans un nouvel onglet et un panneau
+     permet de copier destinataires, objet et message, à coller dans le nouveau message. Rien n'est envoyé par l'application. ----- */
+  const reglage = () => api.data.settings.messagerie || {};
+  const webmail = () => reglage().mode === 'webmail' && /^https:\/\//.test(reglage().url || '');
+  const libelle = () => webmail() ? 'Ouvrir ma messagerie sécurisée' : 'Ouvrir la messagerie';
+  // À appeler pendant le clic (ouverture d'onglet) : {to: [], bcc: [], subj, body, blob?, fileName?, files?: [{blob, fileName}]}
+  function envoyer(m) {
+    const pj = [...(m.files || []), ...(m.blob ? [{blob: m.blob, fileName: m.fileName}] : [])];
+    if (!webmail()) {
+      pj.forEach(f => api.download(f.fileName, f.blob));
+      const q = [m.bcc?.length && `bcc=${m.bcc.map(encodeURIComponent).join(',')}`, `subject=${encodeURIComponent(m.subj || '')}`, `body=${encodeURIComponent(m.body || '')}`].filter(Boolean).join('&');
+      setTimeout(() => location.href = `mailto:${(m.to || []).map(encodeURIComponent).join(',')}?${q}`, 600);
+      return 'mailto';
+    }
+    window.open(reglage().url, '_blank', 'noopener');
+    pj.forEach(f => api.download(f.fileName, f.blob));
+    const copie = async (t, lib) => { try { await navigator.clipboard.writeText(t); api.toast(`${lib} copié${/s$/.test(lib) ? 's' : ''} : collez dans le nouveau message`); } catch (e) { api.toast('Copie impossible : sélectionnez le texte à la main.', 'error'); } };
+    const ligne = (lib, id, val, rows) => val ? `<div class="stack" style="gap:4px"><div class="row" style="justify-content:space-between"><strong class="small">${lib}</strong><button class="btn" data-cp="${id}">Copier</button></div>
+      ${rows ? `<textarea id="${id}" rows="${rows}" readonly style="width:100%">${api.esc(val)}</textarea>` : `<input id="${id}" readonly value="${api.esc(val)}" style="width:100%">`}</div>` : '';
+    setTimeout(() => api.modal({title: 'Envoyer avec ma messagerie sécurisée', wide: true, body: `<div class="stack">
+      <p class="small muted" style="margin:0">Votre messagerie s’ouvre dans un nouvel onglet (sinon : <a href="${api.esc(reglage().url)}" target="_blank" rel="noopener">${api.esc(reglage().url)}</a>) (connectez-vous si elle le demande), créez un nouveau message, puis copiez et collez chaque élément.${pj.length ? ` ${pj.length > 1 ? 'Les pièces jointes ont été téléchargées' : 'La pièce jointe a été téléchargée'} (${pj.map(f => api.esc(f.fileName)).join(', ')}) : joignez-${pj.length > 1 ? 'les' : 'la'} depuis vos téléchargements.` : ''}</p>
+      ${ligne('À', 'wTo', (m.to || []).join(', '))}${ligne('Copie cachée (Cci)', 'wBcc', (m.bcc || []).join(', '))}${ligne('Objet', 'wSubj', m.subj)}${ligne('Message', 'wBody', m.body, 8)}</div>`,
+      onMount: b => api.$$('[data-cp]', b).forEach(x => x.addEventListener('click', () => { const id = x.dataset.cp; copie(api.$('#' + id, b).value, {wTo: 'Destinataires', wBcc: 'Destinataires', wSubj: 'Objet', wBody: 'Message'}[id]); })),
+      actions: [{label: 'Terminé', kind: 'primary', value: null}]}), 300);
+    return 'webmail';
+  }
+  return {open, envoyer, webmail, libelle};
 })();

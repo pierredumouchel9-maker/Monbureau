@@ -27,6 +27,12 @@ App.registerSkill({
         </div>
 
         <div class="card stack" id="cSync"></div>
+        <div class="card stack" id="cMail"><strong>Messagerie pour envoyer les mails</strong>
+          <label class="row small"><input type="radio" name="mMode" value="" ${(s.messagerie?.mode || '') !== 'webmail' ? 'checked' : ''}> Application Mail de l’appareil (Mail, Gmail…)</label>
+          <label class="row small"><input type="radio" name="mMode" value="webmail" ${s.messagerie?.mode === 'webmail' ? 'checked' : ''}> Ma messagerie web (messagerie sécurisée…)</label>
+          <label class="field" style="margin:0"><span>Adresse de la messagerie web</span><input type="url" id="mUrl" value="${api.esc(s.messagerie?.url || '')}" placeholder="https://…"></label>
+          <p class="small muted" style="margin:0">Avec la messagerie web, chaque bouton d’envoi télécharge la pièce jointe, ouvre votre messagerie dans un nouvel onglet et affiche les destinataires, l’objet et le message à copier, puis coller dans un nouveau message. L’application ne se connecte jamais à votre messagerie et n’envoie rien elle-même.</p>
+          <div><button class="btn" id="mSave">Enregistrer</button></div></div>
 
         <form class="card stack" id="fPw" onsubmit="return false"><strong>Changer le mot de passe maître</strong>
           <div class="form-grid">
@@ -44,6 +50,11 @@ App.registerSkill({
           <div><button class="btn danger" id="wipe">Effacer toutes les données</button></div></div>
       </div>`;
     if (App.dropbox) App.dropbox.card(api.$('#cSync', el));
+    api.$('#mSave', el).addEventListener('click', () => {
+      const mode = api.$('input[name=mMode]:checked', el)?.value || '', url = api.$('#mUrl', el).value.trim();
+      if (mode === 'webmail' && !/^https:\/\/\S+\.\S+/.test(url)) return api.toast('Indiquez l’adresse de votre messagerie web (elle commence par https://).', 'error');
+      s.messagerie = {mode, url}; api.save(); api.toast(mode === 'webmail' ? 'Les mails passeront par votre messagerie web.' : 'Les mails passeront par l’application Mail de l’appareil.');
+    });
     circoCard(api.$('#cCirco', el), api);
     api.$('#pSave', el).addEventListener('click', () => {
       const f = api.$('#fProfil', el); for (const k of Object.keys(p)) if (f[k]) p[k] = f[k].value.trim();

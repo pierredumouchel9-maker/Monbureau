@@ -638,13 +638,12 @@ App.circo = (() => {
       <label class="field" style="margin-top:8px"><span>Autres adresses (séparées par des virgules)</span><input type="text" id="mOther" placeholder="ex. : prenom.nom@exemple.fr"></label>
       <label class="field"><span>Objet</span><input type="text" id="mSubj" value="${api.esc(sujet)}"></label>
       <label class="field"><span>Message</span><textarea id="mBody" rows="7">${api.esc(corps)}</textarea></label>
-      <p class="small muted" style="margin:6px 0 0">${canShare ? '« Partager avec la pièce jointe » ouvre le choix de l’application (Mail, Gmail…) avec le PDF déjà joint ; les adresses sont copiées : collez-les dans « À ». ' : ''}« Ouvrir la messagerie » prépare le mail avec les destinataires et télécharge le fichier : joignez-le avant d’envoyer.</p>`;
+      <p class="small muted" style="margin:6px 0 0">${canShare ? '« Partager avec la pièce jointe » ouvre le choix de l’application (Mail, Gmail…) avec le PDF déjà joint ; les adresses sont copiées : collez-les dans « À ». ' : ''}« ${App.mailer.libelle()} » prépare le mail avec les destinataires et télécharge le fichier : joignez-le avant d’envoyer.</p>`;
     const read = el => ({to: [...api.$$('input[data-to]:checked', el).map(i => i.dataset.to), ...api.$('#mOther', el).value.split(/[,;\s]+/).filter(x => /@/.test(x))],
       subj: api.$('#mSubj', el).value, body: api.$('#mBody', el).value});
     await api.modal({title: 'Envoyer par mail', body, wide: true, actions: [
       {label: 'Annuler', value: null},
-      {label: 'Ouvrir la messagerie', onClick: el => { const m = read(el); api.download(d.name, blob);
-        setTimeout(() => location.href = `mailto:${m.to.map(encodeURIComponent).join(',')}?subject=${encodeURIComponent(m.subj)}&body=${encodeURIComponent(m.body)}`, 600); return 'mailto'; }},
+      {label: App.mailer.libelle(), onClick: el => { const m = read(el); return App.mailer.envoyer({to: m.to, subj: m.subj, body: m.body, blob, fileName: d.name}); }},
       ...(canShare ? [{label: 'Partager avec la pièce jointe', kind: 'primary', onClick: el => { const m = read(el);
         if (m.to.length && navigator.clipboard) navigator.clipboard.writeText(m.to.join(', ')).catch(() => {});
         navigator.share({files: [new File([blob], d.name, {type: blob.type || 'application/pdf'})], title: m.subj, text: m.body})
