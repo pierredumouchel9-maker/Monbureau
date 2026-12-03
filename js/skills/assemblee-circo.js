@@ -246,22 +246,23 @@ App.ac = (() => {
     for (const sess of ['am', 'pm']) {
       const page = doc.addPage([W, H]); let y = H - M;
       const center = (t, f, s, c = ink) => { for (const l of wrap(t, f, s, W - 2 * M)) { page.drawText(l, {x: (W - f.widthOfTextAtSize(l, s)) / 2, y: y - s, size: s, font: f, color: c}); y -= s * 1.4; } };
-      center('ASSEMBLÉE DE CIRCONSCRIPTION', B, 15, blue); center(A.theme || '', B, 12.5); center(longDate(A.date), Rf, 11, mute); y -= 4;
-      page.drawRectangle({x: M, y: y - 20, width: W - 2 * M, height: 20, color: blue}); const st = sess === 'am' ? 'SESSION DU MATIN' : 'SESSION DE L’APRÈS-MIDI';
-      page.drawText(T(st), {x: (W - B.widthOfTextAtSize(T(st), 11)) / 2, y: y - 14, size: 11, font: B, color: rgb(1, 1, 1)}); y -= 30;
+      center('ASSEMBLÉE DE CIRCONSCRIPTION', B, 16, blue); y -= 4; center(A.theme || '', B, 13); y -= 2; center(longDate(A.date), Rf, 11.5, mute); y -= 12;
+      page.drawRectangle({x: M, y: y - 24, width: W - 2 * M, height: 24, color: blue}); const st = sess === 'am' ? 'SESSION DU MATIN' : 'SESSION DE L’APRÈS-MIDI';
+      page.drawText(T(st), {x: (W - B.widthOfTextAtSize(T(st), 12)) / 2, y: y - 16.5, size: 12, font: B, color: rgb(1, 1, 1)}); y -= 36;
       const pres = A.pres?.[sess] || {}, {rows} = timed(A, sess); let serie = null, n = 0;
       const ligne = (h, titre, sub, duree, p, opts = {}) => {
-        const tl = wrap(titre, B, 10.5, wT - (opts.ind || 0)), sl = sub ? wrap(sub, Rf, 8.5, wT - (opts.ind || 0)) : [], hh = Math.max(tl.length * 13 + sl.length * 10.5, p?.asm ? 24 : 14) + 8;
-        if (opts.fond) page.drawRectangle({x: M, y: y - hh + 3, width: W - 2 * M, height: hh, color: band});
-        if (h != null) page.drawText(fmt(h), {x: cH, y: y - 11, size: 10.5, font: B, color: ink});
-        tl.forEach((l, k) => page.drawText(l, {x: cT + (opts.ind || 0), y: y - 11 - k * 13, size: 10.5, font: B, color: ink}));
-        sl.forEach((l, k) => page.drawText(l, {x: cT + (opts.ind || 0), y: y - 11 - tl.length * 13 - k * 10.5, size: 8.5, font: Rf, color: mute}));
-        if (duree) page.drawText(`${duree} min`, {x: cD, y: y - 11, size: 9.5, font: Rf, color: mute});
-        if (p?.nom) { page.drawText(T(nomOf(p)), {x: cO, y: y - 11, size: 10, font: B, color: ink}); if (p.asm) page.drawText(T(p.asm), {x: cO, y: y - 22, size: 8.5, font: Rf, color: mute}); }
-        y -= hh; page.drawLine({start: {x: M, y: y + 3}, end: {x: W - M, y: y + 3}, thickness: .4, color: rgb(.85, .87, .9)});
+        const tl = wrap(titre, B, 11, wT - (opts.ind || 0)), sl = sub ? wrap(sub, Rf, 9, wT - (opts.ind || 0)) : [], hh = Math.max(tl.length * 15 + sl.length * 12, p?.asm ? 28 : 16) + 14;
+        if (opts.fond) page.drawRectangle({x: M, y: y - hh + 4, width: W - 2 * M, height: hh, color: band});
+        const y0 = y - 7;
+        if (h != null) page.drawText(fmt(h), {x: cH, y: y0 - 11, size: 11, font: B, color: ink});
+        tl.forEach((l, k) => page.drawText(l, {x: cT + (opts.ind || 0), y: y0 - 11 - k * 15, size: 11, font: B, color: ink}));
+        sl.forEach((l, k) => page.drawText(l, {x: cT + (opts.ind || 0), y: y0 - 13 - tl.length * 15 - k * 12, size: 9, font: Rf, color: mute}));
+        if (duree) page.drawText(`${duree} min`, {x: cD, y: y0 - 11, size: 10, font: Rf, color: mute});
+        if (p?.nom) { page.drawText(T(nomOf(p)), {x: cO, y: y0 - 11, size: 10.5, font: B, color: ink}); if (p.asm) page.drawText(T(p.asm), {x: cO, y: y0 - 24, size: 9, font: Rf, color: mute}); }
+        y -= hh; page.drawLine({start: {x: M, y: y + 4}, end: {x: W - M, y: y + 4}, thickness: .4, color: rgb(.85, .87, .9)});
       };
       for (const {it, h} of rows) {
-        if (it.type === 'partie') { if (!serie || N(serie) !== N(it.expose)) { serie = it.expose; n = 0; y -= 4; for (const l of wrap(`Exposé en ${['', 'une', 'deux', 'trois', 'quatre', 'cinq'][A.items.filter(x => x.type === 'partie' && N(x.expose) === N(it.expose)).length] || 'plusieurs'} parties : ${it.expose}`, B, 10.5, W - 2 * M - 50)) { page.drawText(l, {x: cT, y: y - 11, size: 10.5, font: B, color: blue}); y -= 14; } }
+        if (it.type === 'partie') { if (!serie || N(serie) !== N(it.expose)) { serie = it.expose; n = 0; y -= 10; for (const l of wrap(`Exposé en ${['', 'une', 'deux', 'trois', 'quatre', 'cinq'][A.items.filter(x => x.type === 'partie' && N(x.expose) === N(it.expose)).length] || 'plusieurs'} parties : ${it.expose}`, B, 11, W - 2 * M - 50)) { page.drawText(l, {x: cT, y: y - 11, size: 11, font: B, color: blue}); y -= 16; } }
           ligne(h, `${++n}. ${it.titre}`, [it.plan, partTxt(it), it.remarque].filter(Boolean).join(' · '), it.duree, it, {ind: 14}); continue; }
         serie = null;
         if (it.type === 'musique') { ligne(h, 'Musique', '', it.duree, pres, {fond: true}); continue; }
@@ -279,12 +280,23 @@ App.ac = (() => {
 
   /* ---------- Répétitions : un créneau par sujet avec interview ou démonstration (le double s'il y en a plusieurs) ---------- */
   const aRepeter = A => A.items.filter(it => TALK.includes(it.type) && it.type !== 'tg' && (it.parts || []).length && !isMe(it));
+  // l'étude de La Tour de Garde se répète en premier, pendant une heure ; puis un créneau par sujet avec interview ou démonstration
   function planRepet(A) {
     let t = toMin(A.repetDebut); if (t == null) return 0; const pas = Number(A.repetPas) || 10, L = aRepeter(A);
+    const tg = A.items.find(it => it.type === 'tg' && it.nom && !isMe(it)); if (tg) { tg.repet = fmtH(t); t += 60; }
     for (const it of L) { it.repet = fmtH(t); t += ((it.parts || []).length > 1 || /s$/.test(it.parts?.[0]?.type || '') ? 2 : 1) * pas; }
-    return L.length;
+    return L.length + (tg ? 1 : 0);
   }
-  return {store, timed, parsePlans, parseProgramme, fusionner, lirePdf, values, modele, NEUTRE, importClasseur, destinataires, zoomVals, lettreBytes, lettreNom, programmePdf, planRepet, aRepeter,
+  // Un frère n'est utilisé qu'une fois par assemblée (sauf le responsable de circonscription) : rôles de chacun
+  function emplois(A) {
+    const m = new Map(), add = (p, lib) => { if (!p?.nom || isMe(p)) return; const k = N(`${p.nom} ${p.prenom}`); (m.get(k) || m.set(k, []).get(k)).push(lib); };
+    add(A.pres?.am, 'président du matin'); add(A.pres?.pm, 'président de l’après-midi');
+    add(A.prieres?.am, 'prière du matin'); add(A.prieres?.pm, 'prière de l’après-midi'); add(A.prieres?.fin, 'prière finale');
+    for (const it of A.items.filter(x => TALK.includes(x.type))) add(it, it.plan || it.titre);
+    return m;
+  }
+  const doublon = (A, p, moiLib) => { if (!p?.nom || isMe(p)) return ''; const l = emplois(A).get(N(`${p.nom} ${p.prenom}`)) || []; return l.length > 1 ? 'aussi : ' + l.filter(x => x !== moiLib).join(', ') : ''; };
+  return {store, emplois, doublon, timed, parsePlans, parseProgramme, fusionner, lirePdf, values, modele, NEUTRE, importClasseur, destinataires, zoomVals, lettreBytes, lettreNom, programmePdf, planRepet, aRepeter,
     TALK, ROLES, LETTRES, PRIERES, nomOf, isMe, moi, longDate, fmt, fmtH, toMin, partTxt, N};
 })();
 
@@ -313,10 +325,12 @@ App.registerSkill({
     const anciens = persons.filter(p => p.fonction === 'Ancien' && !statut(p).gone).sort((a, b) => `${a.nom} ${a.prenom}`.localeCompare(`${b.nom} ${b.prenom}`, 'fr'));
     const ancienOf = it => anciens.find(p => api.norm(`${p.nom} ${p.prenom}`) === api.norm(`${it.nom} ${it.prenom}`));
     const pionnier = p => ['PP', 'PS'].includes(statut(p).st);
-    const alerte = it => { if (!it.nom || X.isMe(it)) return it.role === 'rc' && it.nom && !X.isMe(it) ? 'sujet du responsable de circonscription' : '';
+    const alerte = it => { const d = X.doublon(A, it, it.plan || it.titre); if (d) return 'déjà utilisé à cette assemblée (' + d.replace(/^aussi : /, '') + ')'; if (!it.nom || X.isMe(it)) return it.role === 'rc' && it.nom && !X.isMe(it) ? 'sujet du responsable de circonscription' : '';
       const a = ancienOf(it); if (!a) return anciens.length ? 'pas ancien dans l’annuaire' : ''; if (it.role === 'ancien-pionnier' && !pionnier(a)) return 'le plan demande un ancien qui est pionnier'; if (it.role === 'rc') return 'sujet du responsable de circonscription'; return ''; };
     const D = X.destinataires(A), nRet = D.filter(d => d.p.retour).length;
     const pers = (k, p) => `<input type="text" data-p="${k}" list="acPers" value="${api.esc([(p?.nom || '').toUpperCase(), p?.prenom].filter(Boolean).join(' '))}" placeholder="NOM Prénom" style="min-width:150px">`;
+    const LIB = {'pres:am': 'président du matin', 'pres:pm': 'président de l’après-midi', 'pri:am': 'prière du matin', 'pri:pm': 'prière de l’après-midi', 'pri:fin': 'prière finale'};
+    const dbl = (k, p) => { const d = X.doublon(A, p, LIB[k]); return d ? `<div class="small" style="color:#a85a00">⚠ déjà utilisé (${api.esc(d.replace(/^aussi : /, ''))})</div>` : ''; };
     const ret = (k, p) => p?.nom && !X.isMe(p) ? `<label class="small" style="display:inline-flex;gap:4px;align-items:center;${p.retour ? 'color:var(--ok,#2e7d32);font-weight:600' : ''}"><input type="checkbox" data-r="${k}" ${p.retour ? 'checked' : ''}>${p.retour ? 'Accepte' : 'En attente'}</label>` : '';
     const zooms = api.vault.isOpen ? api.vault.entries.filter(v => v.categorie === 'Zoom') : null;
     const lignesSess = sess => { const {rows} = X.timed(A, sess); let serie = null;
@@ -348,16 +362,16 @@ App.registerSkill({
             <label class="field"><span>Début du matin</span><input type="time" data-d="am" value="${api.esc(A.debut.am || '')}"></label><label class="field"><span>Début de l’après-midi</span><input type="time" data-d="pm" value="${api.esc(A.debut.pm || '')}"></label></div>
           <strong class="small">Présidents et prières</strong>
           <table class="list"><tbody>
-            <tr><td class="small">Président du matin</td><td>${pers('pres:am', A.pres.am)}</td><td>${ret('pres:am', A.pres.am)}</td></tr>
-            <tr><td class="small">Président de l’après-midi</td><td>${pers('pres:pm', A.pres.pm)}</td><td>${ret('pres:pm', A.pres.pm)}</td></tr>
-            <tr><td class="small">Prière du matin</td><td>${pers('pri:am', A.prieres.am)}</td><td>${ret('pri:am', A.prieres.am)}</td></tr>
-            <tr><td class="small">Prière du début de l’après-midi</td><td>${pers('pri:pm', A.prieres.pm)}</td><td>${ret('pri:pm', A.prieres.pm)}</td></tr>
-            <tr><td class="small">Prière finale</td><td>${pers('pri:fin', A.prieres.fin)}</td><td>${ret('pri:fin', A.prieres.fin)}</td></tr></tbody></table></div>
+            <tr><td class="small">Président du matin</td><td>${pers('pres:am', A.pres.am)}${dbl('pres:am', A.pres.am)}</td><td>${ret('pres:am', A.pres.am)}</td></tr>
+            <tr><td class="small">Président de l’après-midi</td><td>${pers('pres:pm', A.pres.pm)}${dbl('pres:pm', A.pres.pm)}</td><td>${ret('pres:pm', A.pres.pm)}</td></tr>
+            <tr><td class="small">Prière du matin</td><td>${pers('pri:am', A.prieres.am)}${dbl('pri:am', A.prieres.am)}</td><td>${ret('pri:am', A.prieres.am)}</td></tr>
+            <tr><td class="small">Prière du début de l’après-midi</td><td>${pers('pri:pm', A.prieres.pm)}${dbl('pri:pm', A.prieres.pm)}</td><td>${ret('pri:pm', A.prieres.pm)}</td></tr>
+            <tr><td class="small">Prière finale</td><td>${pers('pri:fin', A.prieres.fin)}${dbl('pri:fin', A.prieres.fin)}</td><td>${ret('pri:fin', A.prieres.fin)}</td></tr></tbody></table></div>
         <div class="card stack" id="aRep"><strong>Répétitions</strong>
           <div class="form-grid">
             <label class="field"><span>Date</span><input type="date" data-f="repetDate" value="${api.esc(A.repetDate || '')}"></label><label class="field"><span>Lieu</span><input type="text" data-f="repetLieu" value="${api.esc(A.repetLieu || 'Zoom')}"></label>
             <label class="field"><span>Première répétition</span><input type="time" data-f="repetDebut" value="${api.esc(A.repetDebut || '')}"></label><label class="field"><span>Créneau (min)</span><input type="number" min="5" max="60" data-f="repetPas" value="${api.esc(A.repetPas || 10)}" title="Le double s’il y a plusieurs interviews ou démonstrations"></label></div>
-          <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="aRepCalc">↻ Calculer les horaires</button><span class="small muted">${X.aRepeter(A).length} sujet(s) avec interview ou démonstration ; l’étude de La Tour de Garde a son heure à part.</span></div>
+          <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="aRepCalc">↻ Calculer les horaires</button><span class="small muted">${X.aRepeter(A).length} sujet(s) avec interview ou démonstration ; l’étude de La Tour de Garde est répétée en premier, pendant une heure.</span></div>
           <div class="row small" style="gap:8px;flex-wrap:wrap;align-items:center"><strong>Zoom :</strong>${zooms ? `<select id="aZoom" style="width:auto"><option value="">— fiche « Zoom » du coffre —</option>${zooms.map(v => `<option value="${v.id}" ${A.zoom?.id === v.id ? 'selected' : ''}>${api.esc(v.titre)}</option>`).join('')}</select>` : `<span>${A.zoom?.titre ? '🔐 ' + api.esc(A.zoom.titre) : '<span class="muted">aucune fiche choisie</span>'}</span><button class="btn" id="aVault">Ouvrir le coffre…</button>`}</div>
           <p class="small muted" style="margin:0">Les identifiants Zoom restent dans le coffre ; ils ne sont lus qu’au moment de produire les lettres.</p></div>
         <div class="card stack"><strong>Lettres de participation</strong>
@@ -366,12 +380,13 @@ App.registerSkill({
           <div class="row"><button class="btn primary" id="aZip">Toutes les lettres (ZIP)</button><button class="btn" id="aProg">Programme des sessions (PDF)</button></div>
           <p class="small muted" style="margin:0">${D.length} lettre(s) : présidents, prières et orateurs ; vos propres sujets n’en ont pas. Retours : ${nRet} / ${D.length} ont accepté.</p></div>
       </div>
+      ${(() => { const d = [...X.emplois(A).entries()].filter(([, l]) => l.length > 1); return d.length ? `<div class="notice warn small" style="margin-top:12px">Un frère ne doit être utilisé qu’une fois par assemblée : ${d.length} frère${d.length > 1 ? 's sont utilisés' : ' est utilisé'} plusieurs fois (signalé${d.length > 1 ? 's' : ''} ⚠ ci-dessous).</div>` : ''; })()}
       <div class="card stack" style="margin-top:12px"><strong>Programme et orateurs</strong>
         ${A.items.length ? `<div class="table-wrap"><table class="list zebra" id="aTab"><thead><tr><th>Heure</th><th>Sujet</th><th>Interviews / démos</th><th>Min.</th><th>Orateur</th><th>Retour</th><th>Assemblée</th><th>Répétition</th><th>Remarque</th><th></th></tr></thead><tbody>
           <tr><td colspan="10" style="background:#e9f1fb"><strong>Session du matin</strong></td></tr>${lignesSess('am')}
           <tr><td colspan="10" style="background:#e9f1fb"><strong>Session de l’après-midi</strong></td></tr>${lignesSess('pm')}</tbody></table></div>`
           : '<p class="small muted" style="margin:0">Importez le programme officiel et les plans des discours (boutons en haut) : le programme, les durées et les sujets se remplissent.</p>'}
-        <datalist id="acPers">${M0 ? `<option value="${api.esc(M0.nom + ' ' + M0.prenom)}">Responsable de circonscription</option>` : ''}${anciens.filter(p => !M0 || !X.isMe(p)).map(p => `<option value="${api.esc((p.nom || '').toUpperCase() + ' ' + (p.prenom || ''))}">${pionnier(p) ? statut(p).st + ' · ' : ''}${api.esc(p.assemblee || '')}</option>`).join('')}</datalist>
+        <datalist id="acPers">${M0 ? `<option value="${api.esc(M0.nom + ' ' + M0.prenom)}">Responsable de circonscription</option>` : ''}${(() => { const E = X.emplois(A); return anciens.filter(p => !M0 || !X.isMe(p)).sort((a, b) => (E.has(X.N(`${a.nom} ${a.prenom}`)) ? 1 : 0) - (E.has(X.N(`${b.nom} ${b.prenom}`)) ? 1 : 0)).map(p => { const u = E.get(X.N(`${p.nom} ${p.prenom}`)); return `<option value="${api.esc((p.nom || '').toUpperCase() + ' ' + (p.prenom || ''))}">${u ? '✖ déjà : ' + api.esc(u.join(', ')) + ' · ' : ''}${pionnier(p) ? statut(p).st + ' · ' : ''}${api.esc(p.assemblee || '')}</option>`; }).join(''); })()}</datalist>
         <p class="small muted" style="margin:0">Orateurs proposés : vous-même et les anciens de l’annuaire (PP ou PS indiqués). Le plan précise l’orateur attendu (responsable de circonscription, ancien, ancien qui est pionnier) : un choix qui ne correspond pas est signalé.</p></div>`;
 
     const save = () => api.save();
@@ -397,6 +412,7 @@ App.registerSkill({
     el.querySelectorAll('[data-p]').forEach(i => i.addEventListener('change', e => { const o = cible(i.dataset.p), v = e.target.value.trim(), m = /^([A-ZÀ-Ý'’\- ]{2,}?)\s+([A-ZÀ-Ý][^A-Z].*)$/.exec(v);
       if (!v) { o.nom = ''; o.prenom = ''; o.asm = ''; o.retour = false; } else if (m) { o.nom = m[1].trim(); o.prenom = m[2].trim(); } else { const [a, ...b] = v.split(' '); o.nom = (a || '').toUpperCase(); o.prenom = b.join(' '); }
       if (X.isMe(o) && M0) o.asm = M0.asm; else { const p = ancienOf(o); if (p) o.asm = p.assemblee || o.asm; }
+      const lib = i.dataset.p.startsWith('it:') ? (o.plan || o.titre) : LIB[i.dataset.p], d = X.doublon(A, o, lib); if (d) api.toast(`${X.nomOf(o)} est déjà utilisé à cette assemblée (${d.replace(/^aussi : /, '')}) : un frère ne doit être utilisé qu’une fois.`, 'error');
       save(); draw(); }));
     el.querySelectorAll('[data-r]').forEach(i => i.addEventListener('change', e => { cible(i.dataset.r).retour = e.target.checked; save(); draw(); }));
     api.$('#aTab', el)?.addEventListener('change', e => { const tr = e.target.closest('tr[data-id]'), c = e.target.dataset.c; if (!tr || !c) return; const it = A.items.find(x => x.id === tr.dataset.id);
@@ -418,6 +434,7 @@ App.registerSkill({
     }));
     api.$('#aZip', el).addEventListener('click', async e => {
       if (!D.length) return api.toast('Aucun destinataire : renseignez les orateurs, présidents et prières.', 'error');
+      { const d = [...X.emplois(A).values()].filter(l => l.length > 1).length; if (d && !await api.confirm('Frères utilisés plusieurs fois', `${d} frère(s) sont utilisés plusieurs fois à cette assemblée (signalés ⚠). Produire quand même les lettres ?`, 'Produire')) return; }
       e.target.disabled = true; try { const z = await X.zoomVals(A), files = []; for (const d of D) files.push({name: X.lettreNom(A, d), bytes: new Uint8Array(await X.lettreBytes(A, d, z))});
         api.download(App.pdf.fileName(`Lettres AC-${A.type} ${A.annee || ''}`) + '.zip', App.files.zip(files)); api.toast(`${files.length} lettre(s) dans le ZIP`); }
       catch (err) { if (err.message !== 'coffre fermé') api.toast('Erreur PDF : ' + err.message, 'error'); } finally { e.target.disabled = false; } });
