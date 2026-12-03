@@ -62,7 +62,7 @@ App.espAteliers = (() => {
   async function importer(E) {
     const file = await api.pickFile('.xlsx,.xlsm,.xls'); if (!file) return null;
     let sheets; try { sheets = await App.files.readXlsx(file); } catch (e) { api.toast('Lecture impossible : ' + e.message, 'error'); return null; }
-    const D = data(E), bilan = [];
+    const D = data(E), bilan = []; D.init = true;
     // 1. Programme : onglet avec les colonnes Devoir et Instruction(s)
     for (const sh of sheets) {
       const hi = sh.rows.findIndex(r => r.some(c => H(c) === 'devoir') && r.some(c => /^instruction/.test(H(c)))); if (hi < 0) continue;
@@ -378,7 +378,17 @@ App.espAteliers = (() => {
   }
 
   /* ---------- Écran ---------- */
+  // Nouvelle école : programme et texte de la lettre repris de l'école précédente (une seule fois)
+  function reprendre(E) {
+    const D = data(E); if (D.init) return null; D.init = true;
+    if (D.prog.length) return null;
+    const src = [...X().store().ecoles].filter(e => e !== E && e.at?.prog?.length).sort((a, b) => String(a.annee).localeCompare(String(b.annee))).at(-1); if (!src) return null;
+    D.prog = src.at.prog.map(d => ({...d, id: api.uid()}));
+    if (!Object.keys(D.lettre).length && src.at.lettre) D.lettre = {...src.at.lettre};
+    api.save(); return src;
+  }
   function view(E, st) {
+    const src = reprendre(E); if (src) setTimeout(() => api.toast(`Programme des ateliers et texte de la lettre repris de l’École des pionniers ${src.annee || 'précédente'} : modifiez une démonstration avec ✏️ ou réimportez votre classeur si le programme change.`), 50);
     const X0 = X(), D = data(E), pr = prog(E);
     if (!E.classes.length) return `<div class="card"><p class="muted" style="margin:0">Créez d’abord les classes de l’école (onglet « Classes et invitations »).</p></div>`;
     const C = E.classes.find(c => c.id === st.atC) || E.classes[0]; st.atC = C.id;
