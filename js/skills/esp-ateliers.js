@@ -389,6 +389,134 @@ App.espAteliers = (() => {
     data(E).lettre = r === 'reset' ? {} : r; api.save(); return true;
   }
 
+  /* ---------- Rotations : nettoyage de la salle et passage des micros ----------
+     Nettoyage : chaque jour une équipe (5 par défaut), frères et sœurs mêlés, chacun au moins une fois ; dans chaque équipe un
+     référent (★, « à consulter pour le nettoyage ») : le plus ancien dans le service. Micros : des frères, deux par demi-journée,
+     chacun autant de fois que possible, jamais deux fois le même jour, sans refaire les mêmes binômes. */
+  const JN = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
+  const rot = (E, C) => { const r = (data(E).rot ??= {})[C.id] ??= {};
+    r.net ??= {jours: JN.slice(0, 5), n: 5, taches: 'Toilettes\nAspirateur', notes: {}, a: {}, ref: {}};
+    r.mic ??= {jours: JN.slice(0, 6), n: 2, a: {}}; return r; };
+  // Recuit simulé générique : x = tableau d'ids par place, fixe = places à garder
+  function recuit(x, fixe, ids, score, N = 15000) {
+    const libres = x.map((_, i) => i).filter(i => !fixe[i]); if (!libres.length || !ids.length) return x;
+    let best = null, bestS = Infinity;
+    for (let e = 0; e < 3; e++) {
+      const y = x.map((v, i) => fixe[i] ? v : ''), cnt = {}; y.forEach(v => { if (v) cnt[v] = (cnt[v] || 0) + 1; });
+      for (const i of libres) { const c = [...ids].sort((a, b) => (cnt[a] || 0) - (cnt[b] || 0) + (Math.random() - .5) * .9); y[i] = c[0]; cnt[y[i]] = (cnt[y[i]] || 0) + 1; }
+      let sc = score(y), T = 40;
+      for (let it = 0; it < N; it++, T *= Math.pow(.3 / 40, 1 / N)) {
+        const i = libres[Math.floor(Math.random() * libres.length)], old = y[i];
+        if (Math.random() < .5) { const j = libres[Math.floor(Math.random() * libres.length)]; if (y[j] === old) continue; y[i] = y[j]; y[j] = old; const s2 = score(y); if (s2 <= sc || Math.random() < Math.exp((sc - s2) / T)) sc = s2; else { y[j] = y[i]; y[i] = old; } }
+        else { const nv = ids[Math.floor(Math.random() * ids.length)]; if (nv === old) continue; y[i] = nv; const s2 = score(y); if (s2 <= sc || Math.random() < Math.exp((sc - s2) / T)) sc = s2; else y[i] = old; }
+      }
+      if (sc < bestS) { bestS = sc; best = y.slice(); }
+    }
+    return best;
+  }
+  function rotNettoyage(E, C, garder) {
+    const R = rot(E, C).net, P = participants(E, C), ids = P.map(p => p.id), inf = Object.fromEntries(P.map(p => [p.id, {s: X().soeur(p) ? 1 : 0, y: annees(p) ?? 3}]));
+    const slots = R.jours.flatMap(j => Array.from({length: R.n}, (_, k) => ({j, k}))), cur = slots.map(sl => R.a[sl.j]?.[sl.k] || '');
+    const fixe = cur.map(v => garder && ids.includes(v)), tgt = slots.length / (ids.length || 1);
+    const score = x => { let sc = 0; const cnt = {};
+      R.jours.forEach((j, d) => { const o = x.slice(d * R.n, d * R.n + R.n); const f = o.filter(id => inf[id] && !inf[id].s).length;
+        sc += Math.abs(f - (o.length - f)) * 8; o.forEach((id, k) => { if (o.indexOf(id) !== k) sc += 1e5; cnt[id] = (cnt[id] || 0) + 1; }); });
+      for (const id of ids) { const c = cnt[id] || 0; sc += (c - tgt) ** 2 * 120; if (!c) sc += 400; } return sc; };
+    const y = recuit(cur, fixe, ids, score);
+    R.jours.forEach((j, d) => { R.a[j] = y.slice(d * R.n, d * R.n + R.n); });
+    // référent : le plus ancien dans le service de l'équipe, sans prendre deux fois le même si possible
+    const deja = new Set();
+    for (const j of R.jours) { if (garder && R.ref[j] && R.a[j].includes(R.ref[j])) { deja.add(R.ref[j]); continue; }
+      const eq = R.a[j].filter(Boolean).sort((a, b) => (deja.has(a) - deja.has(b)) || (inf[b]?.y ?? 0) - (inf[a]?.y ?? 0)); R.ref[j] = eq[0] || ''; if (eq[0]) deja.add(eq[0]); }
+  }
+  function rotMicros(E, C, garder) {
+    const R = rot(E, C).mic, P = participants(E, C).filter(p => !X().soeur(p)), ids = P.map(p => p.id);
+    const cles = R.jours.flatMap(j => ['m', 'a'].map(h => j + '|' + h)), slots = cles.flatMap(c => Array.from({length: R.n}, (_, k) => ({c, k})));
+    const cur = slots.map(sl => R.a[sl.c]?.[sl.k] || ''), fixe = cur.map(v => garder && ids.includes(v)), tgt = slots.length / (ids.length || 1);
+    const score = x => { let sc = 0; const cnt = {}, jour = {}, paires = {};
+      cles.forEach((c, i) => { const o = x.slice(i * R.n, i * R.n + R.n), j = c.split('|')[0];
+        o.forEach((id, k) => { if (o.indexOf(id) !== k) sc += 1e5; cnt[id] = (cnt[id] || 0) + 1; const kj = j + id; jour[kj] = (jour[kj] || 0) + 1; if (jour[kj] > 1) sc += 300; });
+        if (o.length > 1 && o[0] && o[1]) { const pk = o[0] < o[1] ? o[0] + o[1] : o[1] + o[0]; paires[pk] = (paires[pk] || 0) + 1; if (paires[pk] > 1) sc += 25; } });
+      for (const id of ids) sc += ((cnt[id] || 0) - tgt) ** 2 * 120; return sc; };
+    const y = recuit(cur, fixe, ids, score);
+    cles.forEach((c, i) => { R.a[c] = y.slice(i * R.n, i * R.n + R.n); });
+  }
+  function rotCompte(E, C) {
+    const r = rot(E, C), c = {};
+    for (const j of r.net.jours) for (const id of (r.net.a[j] || []).slice(0, r.net.n)) if (id) (c[id] ??= {n: 0, m: 0}).n++;
+    for (const j of r.mic.jours) for (const h of ['m', 'a']) for (const id of (r.mic.a[j + '|' + h] || []).slice(0, r.mic.n)) if (id) (c[id] ??= {n: 0, m: 0}).m++;
+    return c;
+  }
+  function rotHtml(E, C) {
+    const P = participants(E, C); if (!P.length) return '';
+    const X0 = X(), r = rot(E, C), N0 = r.net, M0 = r.mic, el = id => E.eleves.find(p => p.id === id), c = rotCompte(E, C), fr = P.filter(p => !X0.soeur(p));
+    const opt = (sel, liste, k) => `<option value="">—</option>${[...liste].sort((a, b) => (c[a.id]?.[k] || 0) - (c[b.id]?.[k] || 0) || a.nom.localeCompare(b.nom, 'fr')).map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${api.esc(X0.nomOf(p))} (${c[p.id]?.[k] || 0})</option>`).join('')}${sel && !liste.some(p => p.id === sel) ? `<option value="${sel}" selected>⚠ ${api.esc(X0.nomOf(el(sel) || {prenom: '?', nom: ''}))}</option>` : ''}`;
+    const date = j => { const d = dateAt(C, j); return d ? `<div class="small muted" style="font-weight:400">${X0.court(d).slice(0, 5)}</div>` : ''; };
+    const jamais = P.filter(p => !c[p.id]?.n).length, frSans = fr.filter(p => !c[p.id]?.m).length;
+    return `<div class="card stack" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Rotations : nettoyage de la salle et micros</strong>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="rComp" title="Remplit les places vides et celles des absents ; garde vos choix">Compléter</button><button class="btn primary" id="rAuto">↻ Tout répartir</button><button class="btn" id="rPdf">Rotations (PDF)</button></div></div>
+      <p class="small muted" style="margin:0">Nettoyage : une équipe par jour, frères et sœurs mêlés, chacun au moins une fois ; ★ = référent de l’équipe (à consulter pour le nettoyage), le plus ancien dans le service. Micros : deux frères par demi-journée, chacun autant de fois que possible, jamais deux fois le même jour. Entre parenthèses : nombre de fois déjà prévu.</p>
+      <div class="row" style="gap:14px;flex-wrap:wrap;align-items:end">
+        <label class="field" style="margin:0"><span>Nettoyage : personnes par jour</span><input type="number" id="rNn" min="1" max="12" value="${N0.n}" style="width:80px"></label>
+        <label class="field" style="margin:0"><span>Jours de nettoyage</span><span class="row small" style="gap:6px">${JN.map(j => `<label class="row"><input type="checkbox" data-rjn="${j}" ${N0.jours.includes(j) ? 'checked' : ''}> ${j.slice(0, 3)}.</label>`).join('')}</span></label>
+        <label class="field" style="margin:0"><span>Micros : frères par demi-journée</span><input type="number" id="rMn" min="1" max="4" value="${M0.n}" style="width:80px"></label>
+        <label class="field" style="margin:0"><span>Jours des micros</span><span class="row small" style="gap:6px">${JN.map(j => `<label class="row"><input type="checkbox" data-rjm="${j}" ${M0.jours.includes(j) ? 'checked' : ''}> ${j.slice(0, 3)}.</label>`).join('')}</span></label></div>
+      ${jamais || frSans ? `<div class="notice warn small" style="margin:0">${jamais ? `${jamais} pionnier${jamais > 1 ? 's n’ont' : ' n’a'} pas de nettoyage. ` : ''}${frSans ? `${frSans} frère${frSans > 1 ? 's n’ont' : ' n’a'} pas de micros.` : ''}</div>` : ''}
+      <div class="table-wrap"><table class="list zebra"><thead><tr><th>Nettoyage de la salle</th>${N0.jours.map(j => `<th>${j}${date(j)}</th>`).join('')}</tr></thead><tbody>
+        ${Array.from({length: N0.n}, (_, k) => `<tr><td class="small muted">${k + 1}</td>${N0.jours.map(j => { const id = N0.a[j]?.[k] || ''; return `<td style="white-space:nowrap"><select data-rn="${j}|${k}" style="width:auto;max-width:190px">${opt(id, P, 'n')}</select>${id ? ` <button class="btn ghost" data-rref="${j}|${id}" title="Référent de l’équipe (à consulter pour le nettoyage)" style="padding:2px 5px;${N0.ref[j] === id ? 'color:#c88a00' : 'opacity:.35'}">★</button>` : ''}</td>`; }).join('')}</tr>`).join('')}
+        <tr><td class="small muted">Tâches</td>${N0.jours.map(j => `<td><input type="text" data-rnote="${j}" value="${api.esc(N0.notes[j] || '')}" placeholder="+ tâche de ce jour" style="width:100%;min-width:120px"></td>`).join('')}</tr>
+      </tbody></table></div>
+      <label class="field" style="margin:0"><span>Tâches à effectuer chaque jour (une par ligne)</span><textarea id="rTach" rows="2" style="max-width:420px">${api.esc(N0.taches || '')}</textarea></label>
+      <div class="table-wrap"><table class="list zebra"><thead><tr><th>Passage des micros</th>${M0.jours.map(j => `<th>${j}${date(j)}</th>`).join('')}</tr></thead><tbody>
+        ${['m', 'a'].flatMap(h => Array.from({length: M0.n}, (_, k) => `<tr><td class="small ${k ? 'muted' : ''}">${k ? '' : h === 'm' ? '<strong>Matin</strong>' : '<strong>Après-midi</strong>'}</td>${M0.jours.map(j => `<td><select data-rm="${j}|${h}|${k}" style="width:auto;max-width:190px">${opt(M0.a[j + '|' + h]?.[k] || '', fr, 'm')}</select></td>`).join('')}</tr>`)).join('')}
+      </tbody></table></div></div>`;
+  }
+  function rotBind(el, E, C, draw, busy) {
+    const r = rot(E, C), save = () => api.save();
+    api.$('#rAuto', el)?.addEventListener('click', e => busy(e.target, async () => {
+      const deja = Object.values(r.net.a).some(a => a.some(Boolean)) || Object.values(r.mic.a).some(a => a.some(Boolean));
+      if (deja && !await api.confirm('Tout répartir', 'Refaire les rotations de nettoyage et de micros de la classe ? Vos choix manuels seront remplacés. (« Compléter » les garde.)', 'Tout refaire')) return;
+      rotNettoyage(E, C, false); rotMicros(E, C, false); save(); api.toast('Rotations faites : chaque place reste modifiable.'); draw(); }));
+    api.$('#rComp', el)?.addEventListener('click', e => busy(e.target, () => { rotNettoyage(E, C, true); rotMicros(E, C, true); save(); draw(); }));
+    api.$('#rNn', el)?.addEventListener('change', e => { r.net.n = Math.max(1, +e.target.value || 5); save(); draw(); });
+    api.$('#rMn', el)?.addEventListener('change', e => { r.mic.n = Math.max(1, +e.target.value || 2); save(); draw(); });
+    for (const b of api.$$('[data-rjn]', el)) b.addEventListener('change', () => { r.net.jours = JN.filter(j => api.$(`[data-rjn="${j}"]`, el).checked); save(); draw(); });
+    for (const b of api.$$('[data-rjm]', el)) b.addEventListener('change', () => { r.mic.jours = JN.filter(j => api.$(`[data-rjm="${j}"]`, el).checked); save(); draw(); });
+    for (const s of api.$$('[data-rn]', el)) s.addEventListener('change', e => { const [j, k] = s.dataset.rn.split('|'); (r.net.a[j] ??= [])[+k] = e.target.value; if (r.net.ref[j] && !r.net.a[j].includes(r.net.ref[j])) r.net.ref[j] = ''; save(); draw(); });
+    for (const s of api.$$('[data-rm]', el)) s.addEventListener('change', e => { const [j, h, k] = s.dataset.rm.split('|'); (r.mic.a[j + '|' + h] ??= [])[+k] = e.target.value; save(); draw(); });
+    for (const b of api.$$('[data-rref]', el)) b.addEventListener('click', () => { const [j, id] = b.dataset.rref.split('|'); r.net.ref[j] = r.net.ref[j] === id ? '' : id; save(); draw(); });
+    for (const i of api.$$('[data-rnote]', el)) i.addEventListener('change', e => { r.net.notes[i.dataset.rnote] = e.target.value.trim(); save(); });
+    api.$('#rTach', el)?.addEventListener('change', e => { r.net.taches = e.target.value.trim(); save(); });
+    api.$('#rPdf', el)?.addEventListener('click', e => busy(e.target, async () => api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X().libC(C)} - nettoyage et micros`) + '.pdf', new Blob([await rotPdf(E, C)], {type: 'application/pdf'}))));
+  }
+  async function rotPdf(E, C) {
+    const {PDFDocument, StandardFonts, rgb} = window.PDFLib, doc = await PDFDocument.create(), R = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
+    const T = s => App.pdf.clean(String(s ?? '')), W = 841.89, Hh = 595.28, M = 36, r = rot(E, C), el = id => E.eleves.find(p => p.id === id), X0 = X();
+    const fit = (s, f, sz, w) => { s = T(s); while (s.length > 1 && f.widthOfTextAtSize(s, sz) > w) s = s.slice(0, -2) + '…'; return s; };
+    const wrap = (s, f, sz, w) => { const out = []; let l = ''; for (const m of T(s).split(' ')) { const t = l ? l + ' ' + m : m; if (l && f.widthOfTextAtSize(t, sz) > w) { out.push(l); l = m; } else l = t; } out.push(l); return out; };
+    const tableau = (titre, jours, lignes, pied) => {
+      const page = doc.addPage([W, Hh]); let y = Hh - M; const lw = 80, cw = (W - 2 * M - lw) / jours.length;
+      page.drawText(T(`École pour le service de pionnier ${E.annee || ''} — Classe ${X0.libC(C)}`), {x: M, y: y - 10, size: 10, font: R, color: rgb(.35, .38, .45)}); y -= 18;
+      page.drawText(T(titre), {x: M, y: y - 18, size: 18, font: B, color: rgb(.12, .25, .4)}); y -= 34;
+      page.drawRectangle({x: M, y: y - 26, width: W - 2 * M, height: 26, color: rgb(.86, .91, .97)});
+      jours.forEach((j, i) => { const d = dateAt(C, j); page.drawText(T(j), {x: M + lw + i * cw + 6, y: y - 12, size: 11, font: B}); if (d) page.drawText(T(X0.court(d)), {x: M + lw + i * cw + 6, y: y - 23, size: 8, font: R, color: rgb(.35, .38, .45)}); }); y -= 26;
+      lignes.forEach((L, k) => { const h = Math.max(22, ...L.cells.map(c => (Array.isArray(c) ? c.length : 1) * 12 + 8));
+        if (k % 2) page.drawRectangle({x: M, y: y - h, width: W - 2 * M, height: h, color: rgb(.95, .96, .98)});
+        if (L.sep) page.drawLine({start: {x: M, y}, end: {x: W - M, y}, thickness: .8, color: rgb(.6, .65, .72)});
+        page.drawText(T(L.lib || ''), {x: M + 4, y: y - 14, size: 10, font: B});
+        L.cells.forEach((c, i) => (Array.isArray(c) ? c : [c]).forEach((t, n) => page.drawText(fit(t, L.bold?.[i] ? B : R, 10, cw - 10), {x: M + lw + i * cw + 6, y: y - 14 - n * 12, size: 10, font: L.bold?.[i] ? B : R})));
+        y -= h; });
+      if (pied) page.drawText(T(pied), {x: M, y: y - 18, size: 9, font: R, color: rgb(.35, .38, .45)});
+    };
+    const N0 = r.net, tach = String(N0.taches || '').split('\n').map(t => t.trim()).filter(Boolean);
+    const lignesN = Array.from({length: N0.n}, (_, k) => { const ids = N0.jours.map(j => N0.a[j]?.[k]); return {lib: '', cells: ids.map((id, i) => id && el(id) ? X0.nomOf(el(id)) + (N0.ref[N0.jours[i]] === id ? ' *' : '') : ''), bold: ids.map((id, i) => id && N0.ref[N0.jours[i]] === id)}; });
+    lignesN.push({lib: 'Tâches', sep: true, cells: N0.jours.map(j => [...tach, ...wrap(N0.notes[j] || '', R, 10, (W - 2 * M - 80) / N0.jours.length - 10)].filter(Boolean))});
+    tableau('Nettoyage de la salle du Royaume', N0.jours, lignesN, '* à consulter pour le nettoyage');
+    const M0 = r.mic, lignesM = ['m', 'a'].flatMap(h => Array.from({length: M0.n}, (_, k) => ({lib: k ? '' : h === 'm' ? 'Matin' : 'Après-midi', sep: !k && h === 'a', cells: M0.jours.map(j => { const id = M0.a[j + '|' + h]?.[k]; return id && el(id) ? X0.nomOf(el(id)) : ''; })})));
+    tableau('Passage des micros', M0.jours, lignesM);
+    return doc.save();
+  }
+
   /* ---------- Écran ---------- */
   // Nouvelle école : programme et texte de la lettre repris de l'école précédente (une seule fois)
   function reprendre(E) {
@@ -456,7 +584,7 @@ App.espAteliers = (() => {
 
       <div class="card stack"><strong>Lettres d’attribution</strong>
         <p class="small muted" style="margin:0">Chaque pionnier reçoit ses lettres dans un seul PDF, une page par démonstration (boutons PDF et ✉ du tableau ci-dessus) : jour et date de la classe, leçon, devoir, durée, cadre, instructions, puis les participants avec leur portable et leur mail. ${L.titre ? `Titre : « ${api.esc(L.titre)} ».` : ''}</p>
-        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="aLet">Modifier le texte de la lettre</button><button class="btn primary" id="aZip">Un PDF par pionnier (ZIP)</button><button class="btn" id="aUn">Tout dans un seul PDF (par pionnier)</button><button class="btn" id="aForm" title="Une page par formateur : ses ateliers avec les participants, sans les instructions ; puis le tableau des participations">Feuille des formateurs (PDF)</button></div></div>` : ''}`;
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="aLet">Modifier le texte de la lettre</button><button class="btn primary" id="aZip">Un PDF par pionnier (ZIP)</button><button class="btn" id="aUn">Tout dans un seul PDF (par pionnier)</button><button class="btn" id="aForm" title="Une page par formateur : ses ateliers avec les participants, sans les instructions ; puis le tableau des participations">Feuille des formateurs (PDF)</button></div></div>` : ''}` + rotHtml(E, C);
   }
 
   function bind(el, E, st, draw) {
@@ -508,7 +636,8 @@ App.espAteliers = (() => {
       api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X0.libC(C)} - lettres des ateliers`) + '.pdf', new Blob([await doc.save()], {type: 'application/pdf'}));
     }));
     api.$('#aForm', el)?.addEventListener('click', e => busy(e.target, async () => api.download(App.pdf.fileName(`ESP ${E.annee || ''} - ${X0.libC(C)} - ateliers (formateurs)`) + '.pdf', new Blob([await formateursPdf(E, C)], {type: 'application/pdf'}))));
+    rotBind(el, E, C, draw, busy);
   }
 
-  return {view, bind, importer, attribuer, alertes, compteurs, participants, dateAt, lettrePdf, lettreDoc, formateursPdf, prog, data, regle, couple, nombre};
+  return {view, bind, rotNettoyage, rotMicros, rotCompte, rotPdf, importer, attribuer, alertes, compteurs, participants, dateAt, lettrePdf, lettreDoc, formateursPdf, prog, data, regle, couple, nombre};
 })();
