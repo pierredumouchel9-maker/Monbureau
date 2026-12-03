@@ -48,6 +48,10 @@ App.espAteliers = (() => {
     return '';
   }
   const jourDe = (E, at) => prog(E).find(d => d.at === at)?.jour || '';
+  // Formateur d'un atelier : choisi dans la liste ; par défaut A aux ateliers 2 et 3, B aux ateliers 1 et 4
+  const formIdx = (E, C, at) => { const v = data(E).form[C.id]?.[at]; if (v != null && v !== '') return +v; return (C.formateurs || []).filter(Boolean).length > 1 ? ({1: 1, 2: 0, 3: 0, 4: 1})[at] ?? null : null; };
+  const FOND = {0: 'rgba(60,130,220,.11)', 1: 'rgba(240,150,40,.15)'}, FONDH = {0: 'rgba(60,130,220,.22)', 1: 'rgba(240,150,40,.28)'};
+  const fonctionTxt = p => { const f = X().fonction(p); return [f === 'Ancien' ? 'Ancien' : f === 'Assistant' ? 'Assistant' : f, p.ps ? 'pionnier spécial' : ''].filter(Boolean); };
 
   /* ---------- Import (classeurs Excel) ---------- */
   const H = s => api.norm(String(s ?? '')).replace(/[^a-z0-9]/g, '');
@@ -276,21 +280,20 @@ App.espAteliers = (() => {
     const wrap = (s, f, sz, w) => { const out = []; let l = ''; for (const m of T(s).split(' ')) { const t = l ? l + ' ' + m : m; if (l && f.widthOfTextAtSize(t, sz) > w) { out.push(l); l = m; } else l = t; } out.push(l); return out; };
     const cols = [['Devoir', 120], ['Durée', 70], ['Cadre', 0], ['N°1', 105], ['N°2', 105], ['N°3', 95], ['N°4', 95]];
     cols[2][1] = W - 2 * M - cols.reduce((t, c) => t + c[1], 0);
-    const form = data(E).form[C.id] || {};
     let page, y;
     const nouvelle = () => { page = doc.addPage([W, Hh]); y = Hh - M; page.drawText(T(`École pour le service de pionnier ${E.annee || ''} — Classe ${X().libC(C)} — Ateliers (feuille des formateurs)`), {x: M, y: y - 13, size: 13, font: B, color: rgb(.12, .25, .4)}); y -= 24; };
     nouvelle();
     for (const at of [...new Set(prog(E).map(d => d.at))].sort((a, b) => a - b)) {
-      const ds = prog(E).filter(d => d.at === at), date = dateAt(C, ds[0].jour), f = (C.formateurs || [])[form[at]] || '';
+      const ds = prog(E).filter(d => d.at === at), date = dateAt(C, ds[0].jour), fi = formIdx(E, C, at), f = (C.formateurs || [])[fi] || '';
       if (y < M + 80) nouvelle();
-      page.drawRectangle({x: M, y: y - 16, width: W - 2 * M, height: 17, color: rgb(.88, .93, .98)});
+      page.drawRectangle({x: M, y: y - 16, width: W - 2 * M, height: 17, color: fi === 1 ? rgb(.99, .88, .74) : fi === 0 ? rgb(.82, .9, .98) : rgb(.9, .92, .95)});
       page.drawText(T(`Atelier ${at} — ${date ? X().longDate(date) : ds[0].jour} — ${lecCourt(ds[0].lecon)}${f ? ' — formateur : ' + f.replace(/\s*\([^)]*\)\s*$/, '') : ''}`).slice(0, 170), {x: M + 4, y: y - 12, size: 9.5, font: B}); y -= 21;
       let x = M; for (const [h, w] of cols) { page.drawText(h, {x: x + 2, y: y - 8, size: 8, font: B}); x += w; } y -= 12;
       ds.forEach((d, i) => {
         const o = (A.a[d.id] || []).slice(0, d.n).map(el), vals = [d.devoir, d.duree, d.cadre, ...[0, 1, 2, 3].map(k => o[k] ? X().nomOf(o[k]) : '')];
         const L = vals.map((v, k) => wrap(v, k === 0 ? B : R, 8, cols[k][1] - 5).slice(0, 5)), h = Math.max(...L.map(l => l.length)) * 10 + 3;
         if (y - h < M) { nouvelle(); }
-        if (i % 2) page.drawRectangle({x: M, y: y - h + 1, width: W - 2 * M, height: h, color: rgb(.95, .96, .98)});
+        page.drawRectangle({x: M, y: y - h + 1, width: W - 2 * M, height: h, color: fi === 1 ? (i % 2 ? rgb(.99, .93, .85) : rgb(1, .97, .93)) : fi === 0 ? (i % 2 ? rgb(.9, .94, .99) : rgb(.95, .97, 1)) : (i % 2 ? rgb(.95, .96, .98) : rgb(1, 1, 1))});
         let x2 = M; L.forEach((ls, k) => { ls.forEach((l, j) => page.drawText(l, {x: x2 + 2, y: y - 8 - j * 10, size: 8, font: k === 0 ? B : R})); x2 += cols[k][1]; }); y -= h;
       });
       y -= 10;
@@ -406,24 +409,24 @@ App.espAteliers = (() => {
           : `<p class="small muted" style="margin:0">Attribution automatique : même nombre de participations pour chacun (une de plus au plus), une seule démonstration par atelier, chacun N°1 à son tour ; N°1 et N°2 du même sexe sauf un couple ; couple exigé pour « un frère et sa femme » ; pionnier expérimenté en N°1 avec un nouveau quand la scène le dit, binômes qui mêlent l’expérience (années de service), sans refaire les mêmes binômes. Entre parenthèses : participations déjà attribuées. ✔ : le pionnier a accepté son devoir.</p>
           ${nbAlertes ? `<div class="notice warn small" style="margin:0">${nbAlertes} point${nbAlertes > 1 ? 's' : ''} à revoir (en orange ci-dessous).</div>` : ''}
           <div class="table-wrap"><table class="list zebra"><thead><tr><th>Devoir</th><th>Participants</th><th></th></tr></thead><tbody>
-          ${ats.map(at => { const ds = pr.filter(d => d.at === at), date = dateAt(C, ds[0].jour), fi = D.form[C.id]?.[at];
-            return `<tr><td colspan="3" style="background:#e9f1fb"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>Atelier ${at} — ${api.esc(date ? X0.longDate(date) : ds[0].jour || '')}</strong>
+          ${ats.map(at => { const ds = pr.filter(d => d.at === at), date = dateAt(C, ds[0].jour), fi = formIdx(E, C, at), bg = FOND[fi] || '';
+            return `<tr><td colspan="3" style="background:${FONDH[fi] || '#e9f1fb'}"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>Atelier ${at} — ${api.esc(date ? X0.longDate(date) : ds[0].jour || '')}</strong>
                 <span class="small">${api.esc(lecCourt(ds[0].lecon))}</span>${(C.formateurs || []).filter(Boolean).length ? `<label class="row small">Formateur <select data-form="${at}" style="width:auto"><option value="">—</option>${(C.formateurs || []).map((f, i) => f ? `<option value="${i}" ${String(fi) === String(i) ? 'selected' : ''}>${api.esc(String(f).replace(/\s*\([^)]*\)\s*$/, ''))}</option>` : '').join('')}</select></label>` : ''}</div></td></tr>
               ${ds.map(d => { const al = alertes(E, C, d), o = A.a[d.id] || [], r = regle(d);
-                return `<tr data-d="${d.id}"><td style="max-width:330px"><strong>${api.esc(d.devoir)}</strong> <span class="small muted">${api.esc(d.duree)}</span>${r ? ` <span class="pill" style="background:#f3ecfb;color:#5b2d91" title="Règle pour les participants">${r === 'couple' ? 'couple' : 'expérimenté → nouveau'}</span>` : ''}
+                return `<tr data-d="${d.id}"><td style="max-width:330px;${bg ? 'background:' + bg : ''}"><strong>${api.esc(d.devoir)}</strong> <span class="small muted">${api.esc(d.duree)}</span>${r ? ` <span class="pill" style="background:#f3ecfb;color:#5b2d91" title="Règle pour les participants">${r === 'couple' ? 'couple' : 'expérimenté → nouveau'}</span>` : ''}
                     <div class="small muted" title="${api.esc(d.instr)}">${api.esc(d.cadre)}</div>${al.length ? `<div class="small" style="color:#a85a00">⚠ ${al.map(api.esc).join(' · ')}</div>` : ''}</td>
-                  <td>${Array.from({length: d.n}, (_, k) => `<div class="row" style="gap:4px;margin:2px 0;flex-wrap:nowrap"><span class="small muted" style="width:28px">N°${k + 1}</span><select data-slot="${k}" style="width:auto;max-width:240px">${opt(o[k] || '', d)}</select>
+                  <td style="${bg ? 'background:' + bg : ''}">${Array.from({length: d.n}, (_, k) => `<div class="row" style="gap:4px;margin:2px 0;flex-wrap:nowrap"><span class="small muted" style="width:28px">N°${k + 1}</span><select data-slot="${k}" style="width:auto;max-width:240px">${opt(o[k] || '', d)}</select>
                       ${o[k] ? `<label class="small" title="A accepté son devoir"><input type="checkbox" data-ok="${o[k]}" ${A.ok[d.id + ':' + o[k]] ? 'checked' : ''}> ✔</label><button class="btn ghost" data-rempl="${k}" title="Proposer quelqu’un d’autre pour cette place" style="padding:2px 6px">⟳</button>` : ''}</div>`).join('')}</td>
-                  <td style="white-space:nowrap"><button class="btn ghost" data-ed title="Modifier la démonstration">✏️</button> <button class="btn" data-pdf ${o.slice(0, d.n).some(Boolean) ? '' : 'disabled'}>Lettre PDF</button> <button class="btn" data-mail ${o.slice(0, d.n).some(Boolean) ? '' : 'disabled'} title="Préparer le mail aux participants (rien ne part sans vous)">✉</button></td></tr>`; }).join('')}`; }).join('')}
+                  <td style="white-space:nowrap;${bg ? 'background:' + bg : ''}"><button class="btn ghost" data-ed title="Modifier la démonstration">✏️</button> <button class="btn" data-pdf ${o.slice(0, d.n).some(Boolean) ? '' : 'disabled'}>Lettre PDF</button> <button class="btn" data-mail ${o.slice(0, d.n).some(Boolean) ? '' : 'disabled'} title="Préparer le mail aux participants (rien ne part sans vous)">✉</button></td></tr>`; }).join('')}`; }).join('')}
           </tbody></table></div>`}</div>
 
-      ${pr.length ? `<div class="card stack" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Participations par pionnier</strong><span class="small muted">Âge et années de service : modifiables, ils servent aux associations</span></div>
-        <div class="table-wrap"><table class="list zebra"><thead><tr><th>Pionnier</th><th>Assemblée</th><th>Âge</th><th>Années de service</th>${ats.map(a => `<th colspan="${maxN[a]}" style="text-align:center;border-left:1px solid var(--line)">Atelier ${a}</th>`).join('')}<th style="border-left:1px solid var(--line)">P1</th><th>Total</th><th>Remarque</th></tr>
-          <tr><th></th><th></th><th></th><th></th>${ats.map(a => Array.from({length: maxN[a]}, (_, k) => `<th class="small" style="text-align:center;${k ? '' : 'border-left:1px solid var(--line)'}">P${k + 1}</th>`).join('')).join('')}<th style="border-left:1px solid var(--line)"></th><th></th><th></th></tr></thead><tbody>
+      ${pr.length ? `<div class="card stack" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Participations par pionnier</strong><span class="small muted">${(C.formateurs || []).filter(Boolean).length > 1 ? `<span style="background:${FONDH[0]};padding:1px 6px;border-radius:4px">${api.esc(String(C.formateurs[0]).replace(/\s*\([^)]*\)\s*$/, ''))} (A)</span> <span style="background:${FONDH[1]};padding:1px 6px;border-radius:4px">${api.esc(String(C.formateurs[1]).replace(/\s*\([^)]*\)\s*$/, ''))} (B)</span> · ` : ''}Âge et années de service : modifiables, ils servent aux associations</span></div>
+        <div class="table-wrap"><table class="list zebra"><thead><tr><th>Pionnier</th><th>Assemblée</th><th>Âge</th><th>Années de service</th>${ats.map(a => { const fi = formIdx(E, C, a), f = (C.formateurs || [])[fi]; return `<th colspan="${maxN[a]}" style="text-align:center;border-left:1px solid var(--line);${FONDH[fi] ? 'background:' + FONDH[fi] : ''}">Atelier ${a}${f ? `<div class="small" style="font-weight:400">${api.esc(String(f).replace(/\s*\([^)]*\)\s*$/, ''))}</div>` : ''}</th>`; }).join('')}<th style="border-left:1px solid var(--line)">P1</th><th>Total</th><th>Remarque</th></tr>
+          <tr><th></th><th></th><th></th><th></th>${ats.map(a => Array.from({length: maxN[a]}, (_, k) => `<th class="small" style="text-align:center;${k ? '' : 'border-left:1px solid var(--line);'}${FOND[formIdx(E, C, a)] ? 'background:' + FOND[formIdx(E, C, a)] : ''}">P${k + 1}</th>`).join('')).join('')}<th style="border-left:1px solid var(--line)"></th><th></th><th></th></tr></thead><tbody>
           ${P.map(p => { const x = c[p.id] || {}, tot = x.tot || 0, cible = places / (P.length || 1), loin = Math.abs(tot - cible) >= 1;
-            return `<tr data-p="${p.id}"><td style="white-space:nowrap"><strong>${api.esc(X0.nomOf(p))}</strong> <span class="small muted">${X0.soeur(p) ? 'S' : 'F'}${X0.fonction(p) ? ' · ' + api.esc(X0.fonction(p) === 'Ancien' ? 'A' : X0.fonction(p) === 'Assistant' ? 'Ass' : X0.fonction(p)) : ''}${p.ps ? ' · PS' : ''}</span></td><td class="small">${api.esc(p.asm || '')}</td>
+            return `<tr data-p="${p.id}"><td style="white-space:nowrap"><strong>${api.esc(X0.nomOf(p))}</strong> <span class="small muted">${X0.soeur(p) ? 'S' : 'F'}</span>${fonctionTxt(p).map(f => ` <span class="pill" style="${/^Ancien/.test(f) ? 'background:#e3ecf9;color:#1d4f91' : /^Assistant/.test(f) ? 'background:#e6f3ea;color:#1e6b25' : 'background:#f3ecfb;color:#5b2d91'}">${api.esc(f)}</span>`).join('')}</td><td class="small">${api.esc(p.asm || '')}</td>
               <td><input type="number" data-age min="10" max="110" value="${age(p) ?? ''}" style="width:62px" ${agePers(p) != null ? 'title="D’après la date de naissance de l’annuaire"' : ''}></td><td><input type="number" data-an min="0" max="80" step="0.5" value="${annees(p) ?? ''}" style="width:62px"></td>
-              ${ats.map(a => Array.from({length: maxN[a]}, (_, k) => `<td style="text-align:center;${k ? '' : 'border-left:1px solid var(--line)'}">${x[a + '_' + k] ? `<strong>${x[a + '_' + k]}</strong>` : '<span class="muted">0</span>'}</td>`).join('')).join('')}
+              ${ats.map(a => Array.from({length: maxN[a]}, (_, k) => `<td style="text-align:center;${k ? '' : 'border-left:1px solid var(--line);'}${FOND[formIdx(E, C, a)] ? 'background:' + FOND[formIdx(E, C, a)] : ''}">${x[a + '_' + k] ? `<strong>${x[a + '_' + k]}</strong>` : '<span class="muted">0</span>'}</td>`).join('')).join('')}
               <td style="text-align:center;border-left:1px solid var(--line)">${x.t0 || 0}</td><td style="text-align:center"><span class="pill" style="${loin ? 'background:#fff4d6;color:#7a5600' : 'background:#e3f4e4;color:#1e6b25'}">${tot}</span></td>
               <td><input type="text" data-rq value="${api.esc(p.rq || '')}" placeholder="—" style="width:150px"></td></tr>`; }).join('')}
           </tbody></table></div></div>
