@@ -439,8 +439,9 @@ App.espAteliers = (() => {
     const R = rot(E, C).mic, P = participants(E, C).filter(p => !X().soeur(p)), ids = P.map(p => p.id);
     const cles = R.jours.flatMap(j => ['m', 'a'].map(h => j + '|' + h)), slots = cles.flatMap(c => Array.from({length: R.n}, (_, k) => ({c, k})));
     const cur = slots.map(sl => R.a[sl.c]?.[sl.k] || ''), fixe = cur.map(v => garder && ids.includes(v)), tgt = slots.length / (ids.length || 1);
+    const G = prgOf(E, C), sonoJ = Object.fromEntries(R.jours.map(j => [j, P.find(p => X().nomOf(p) === G[j]?.s)?.id]));   // à la sono ce jour-là : pas aux micros
     const score = x => { let sc = 0; const cnt = {}, jour = {}, paires = {};
-      cles.forEach((c, i) => { const o = x.slice(i * R.n, i * R.n + R.n), j = c.split('|')[0];
+      cles.forEach((c, i) => { const o = x.slice(i * R.n, i * R.n + R.n), j = c.split('|')[0]; for (const id of o) if (id && id === sonoJ[j]) sc += 500;
         o.forEach((id, k) => { if (o.indexOf(id) !== k) sc += 1e5; cnt[id] = (cnt[id] || 0) + 1; const kj = j + id; jour[kj] = (jour[kj] || 0) + 1; if (jour[kj] > 1) sc += 300; });
         if (o.length > 1 && o[0] && o[1]) { const pk = o[0] < o[1] ? o[0] + o[1] : o[1] + o[0]; paires[pk] = (paires[pk] || 0) + 1; if (paires[pk] > 1) sc += 25; } });
       for (const id of ids) sc += ((cnt[id] || 0) - tgt) ** 2 * 120; return sc; };
@@ -461,7 +462,7 @@ App.espAteliers = (() => {
     const jamais = P.filter(p => !c[p.id]?.n && !(N0.ageMax && age(p) != null && age(p) >= N0.ageMax)).length, frSans = fr.filter(p => !c[p.id]?.m).length;
     return `<div class="card stack" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Rotations : nettoyage de la salle et micros</strong>
         <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="rComp" title="Remplit les places vides et celles des absents ; garde vos choix">Compléter</button><button class="btn primary" id="rAuto">↻ Tout répartir</button><button class="btn" id="rPdf">Rotations (PDF)</button></div></div>
-      <p class="small muted" style="margin:0">Nettoyage : une équipe par jour, frères et sœurs mêlés, âges répartis (pas plus de deux pionniers de 70 ans ou plus ensemble), chacun au moins une fois ; ★ = référent de l’équipe (à consulter pour le nettoyage), le plus ancien dans le service. Micros : deux frères par demi-journée, chacun autant de fois que possible, jamais deux fois le même jour. Entre parenthèses : nombre de fois déjà prévu.</p>
+      <p class="small muted" style="margin:0">Nettoyage : une équipe par jour, frères et sœurs mêlés, âges répartis (pas plus de deux pionniers de 70 ans ou plus ensemble), chacun au moins une fois ; ★ = référent de l’équipe (à consulter pour le nettoyage), le plus ancien dans le service. Micros : deux frères par demi-journée, chacun autant de fois que possible, jamais deux fois le même jour, jamais le jour où ils sont à la sono/vidéo. Entre parenthèses : nombre de fois déjà prévu.</p>
       <div class="row" style="gap:14px;flex-wrap:wrap;align-items:end">
         <label class="field" style="margin:0"><span>Nettoyage : personnes par jour</span><input type="number" id="rNn" min="1" max="12" value="${N0.n}" style="width:80px"></label>
         <label class="field" style="margin:0"><span>Dispensés du nettoyage à partir de</span><span class="row small" style="gap:4px"><input type="number" id="rAge" min="50" max="100" value="${N0.ageMax || ''}" placeholder="—" style="width:70px"> ans</span></label>
@@ -622,23 +623,35 @@ App.espAteliers = (() => {
      « Cantique … et prière » devient « Cantique … / Prière : … / Sono/vidéo : … », une ligne « Prière : … » s'ajoute
      avant la pause du repas, la prière de fin de journée va dans le dernier « Cantique … et prière », « Formateur A / B » prend le nom des formateurs de la classe. */
   const prgOf = (E, C) => { const a = attrib(E, C); a.prg ??= {}; return a.prg; };
-  function prgProposer(E, C) {
-    const G = prgOf(E, C), X0 = X(), fr = participants(E, C).filter(p => !X0.soeur(p)), mic = rot(E, C).mic;
+  // Prières : frères seulement ; première et dernière prière = le responsable de circonscription ; fin de la 1re journée et début de la dernière = formateur B ;
+  // puis à tour de rôle les anciens, les assistants, les autres frères (personne deux fois le même jour).
+  // Sono/vidéo : les frères qualifiés à tour de rôle, jamais le jour où ils passent les micros.
+  const moiNom = () => { const P = api.data.settings.profil || {}; return [P.prenom, (P.nom || '').toUpperCase()].filter(Boolean).join(' '); };
+  const surMicrosJ = (E, C, p, j) => ['m', 'a'].some(h => (rot(E, C).mic.a[j + '|' + h] || []).includes(p.id));
+  function prgProposer(E, C, tout = false) {
+    const G = prgOf(E, C), X0 = X(), fr = participants(E, C).filter(p => !X0.soeur(p));
+    if (tout) for (const j of JN) if (G[j]) { delete G[j].p1; delete G[j].p2; delete G[j].p3; delete G[j].s; }
     const rang = p => ({Ancien: 0, Assistant: 1})[X0.fonction(p)] ?? 2;
-    const pris = new Map(); for (const j of JN) for (const k of ['p1', 'p2', 'p3']) { const v = G[j]?.[k]; if (v) pris.set(v, (pris.get(v) || 0) + 1); }
-    const P = api.data.settings.profil || {}, moi = [P.prenom, (P.nom || '').toUpperCase()].filter(Boolean).join(' ');
-    if (moi && !G.Lundi?.p1) (G.Lundi ??= {}).p1 = moi;   // première et dernière prière de l'école : le responsable de circonscription
-    if (moi && !G.Samedi?.p3) (G.Samedi ??= {}).p3 = moi;
-    for (const k of ['p1', 'p2', 'p3']) for (const j of JN) {
-      if (G[j]?.[k]) continue;
-      const c = fr.filter(p => ![G[j]?.p1, G[j]?.p2, G[j]?.p3].includes(X0.nomOf(p))).sort((a, b) => (pris.get(X0.nomOf(a)) || 0) - (pris.get(X0.nomOf(b)) || 0) || rang(a) - rang(b) || Math.random() - .5)[0];
-      if (c) { (G[j] ??= {})[k] = X0.nomOf(c); pris.set(X0.nomOf(c), (pris.get(X0.nomOf(c)) || 0) + 1); }
+    const set = (j, k, v) => { if (v && !G[j]?.[k]) (G[j] ??= {})[k] = v; };
+    const fB = nomForm((C.formateurs || [])[1]), der = JN.at(-1);
+    set('Lundi', 'p1', moiNom()); set(der, 'p3', moiNom());   // première et dernière prière : le responsable de circonscription
+    set('Lundi', 'p3', fB); set(der, 'p1', fB);               // fin de la première journée et début de la dernière : le formateur B
+    const file = [...fr].sort((a, b) => rang(a) - rang(b) || a.nom.localeCompare(b.nom, 'fr'));
+    const nb = new Map(); for (const j of JN) for (const k of ['p1', 'p2', 'p3']) { const v = G[j]?.[k]; if (v) nb.set(v, (nb.get(v) || 0) + 1); }
+    let i = 0;
+    for (const j of JN) for (const k of ['p1', 'p2', 'p3']) {
+      if (G[j]?.[k] || !file.length) continue;
+      const jour = [G[j]?.p1, G[j]?.p2, G[j]?.p3];
+      // le suivant dans la file qui n'a pas encore prié autant que les autres et ne prie pas déjà ce jour-là
+      const min = Math.min(...file.map(p => nb.get(X0.nomOf(p)) || 0));
+      let c = null; for (let t = 0; t < file.length * 2 && !c; t++) { const p = file[(i + t) % file.length]; if ((nb.get(X0.nomOf(p)) || 0) <= min + (t >= file.length ? 1 : 0) && !jour.includes(X0.nomOf(p))) { c = p; i = (i + t + 1) % file.length; } }
+      if (c) { (G[j] ??= {})[k] = X0.nomOf(c); nb.set(X0.nomOf(c), (nb.get(X0.nomOf(c)) || 0) + 1); }
     }
-    // sono/vidéo : deux jeunes frères en alternance, pas le jour où ils passent les micros
-    const jeunes = [...fr].sort((a, b) => (age(a) ?? 99) - (age(b) ?? 99));
-    const surMicros = (p, j) => ['m', 'a'].some(h => (mic.a[j + '|' + h] || []).includes(p.id));
-    JN.forEach((j, i) => { if (G[j]?.s) return; const ordre = [jeunes[i % 2], jeunes[(i + 1) % 2], ...jeunes.slice(2)].filter(Boolean);
-      const c = ordre.find(p => !surMicros(p, j) && ![G[j]?.p1, G[j]?.p2, G[j]?.p3].includes(X0.nomOf(p))) || ordre[0]; if (c) (G[j] ??= {}).s = X0.nomOf(c); });
+    const q = fr.filter(p => p.sono), ns = new Map(); for (const j of JN) if (G[j]?.s) ns.set(G[j].s, (ns.get(G[j].s) || 0) + 1);
+    let r = 0;
+    for (const j of JN) { if (G[j]?.s || !q.length) continue; const prie = p => [G[j]?.p1, G[j]?.p2, G[j]?.p3].includes(X0.nomOf(p)) ? 1 : 0;
+      const ok = q.map((p, t) => q[(r + t) % q.length]).filter(p => !surMicrosJ(E, C, p, j)).sort((a, b) => (ns.get(X0.nomOf(a)) || 0) - (ns.get(X0.nomOf(b)) || 0) || prie(a) - prie(b));
+      if (ok[0]) { (G[j] ??= {}).s = X0.nomOf(ok[0]); ns.set(X0.nomOf(ok[0]), (ns.get(X0.nomOf(ok[0])) || 0) + 1); r = (q.indexOf(ok[0]) + 1) % q.length; } }
   }
   function prgHtml(E, C) {
     const P = participants(E, C); if (!P.length) return '';
@@ -646,8 +659,12 @@ App.espAteliers = (() => {
     const date = j => { const d = dateAt(C, j); return d ? `<div class="small muted" style="font-weight:400">${X0.court(d).slice(0, 5)}</div>` : ''; };
     const inp = (j, k) => `<input type="text" data-pg="${j}|${k}" list="pgL" value="${api.esc(G[j]?.[k] || '')}" style="width:100%;min-width:130px">`;
     return `<div class="card stack" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Programme des cours : prières et sono/vidéo</strong>
-        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="gProp" title="Remplit les cases vides">Proposer</button><button class="btn" id="gImp">${D.prgDoc ? 'Remplacer le programme vierge…' : 'Importer le programme vierge (Word)…'}</button><button class="btn primary" id="gDocx" ${D.prgDoc ? '' : 'disabled'}>Programme complété (Word)</button></div></div>
-      <p class="small muted" style="margin:0">Prière du matin (après le cantique), prière avant le repas, prière de fin de journée et sono/vidéo de chaque jour. « Proposer » : la première et la dernière prière de l’école pour vous, puis les frères de la classe à tour de rôle (anciens et assistants d’abord), et pour la sono deux jeunes frères en alternance, jamais le jour où ils passent les micros. Chaque case reste libre (un frère de l’assemblée locale, par exemple).${D.prgDoc ? '' : ' Importez d’abord le programme vierge des cours (Word) : il ressortira complété, avec le nom des formateurs.'}</p>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="gProp" title="Remplit les cases vides ; garde vos choix">Compléter</button><button class="btn" id="gTout" title="Refait toute la rotation des prières et de la sono/vidéo">↻ Tout proposer</button><button class="btn" id="gImp">${D.prgDoc ? 'Remplacer le programme vierge…' : 'Importer le programme vierge (Word)…'}</button><button class="btn primary" id="gDocx" ${D.prgDoc ? '' : 'disabled'}>Programme complété (Word)</button></div></div>
+      <p class="small muted" style="margin:0">Prières (frères seulement) : la première et la dernière pour le responsable de circonscription, celles de la fin de la première journée et du début de la dernière journée pour le formateur B, puis à tour de rôle les anciens, les assistants et les autres frères, personne deux fois le même jour. Sono/vidéo : les frères qualifiés (cochés ci-dessous) à tour de rôle, jamais le jour où ils passent les micros. Chaque case reste libre (un frère de l’assemblée locale, par exemple).${D.prgDoc ? '' : ' Importez d’abord le programme vierge des cours (Word) : il ressortira complété, avec le nom des formateurs.'}</p>
+      <div class="row small" style="gap:10px;flex-wrap:wrap;align-items:center"><strong>Qualifiés pour la sono/vidéo :</strong>${P.filter(p => !X0.soeur(p)).map(p => `<label class="row"><input type="checkbox" data-sono="${p.id}" ${p.sono ? 'checked' : ''}> ${api.esc(X0.nomOf(p))}</label>`).join('')}</div>
+      ${(() => { const al = []; for (const j of JN) { const v = G[j]?.s; if (!v) continue; const p = P.find(x => X0.nomOf(x) === v); if (p && surMicrosJ(E, C, p, j)) al.push(`${j} : ${api.esc(v)} est aussi aux micros`); }
+        if (!P.some(p => p.sono && !X0.soeur(p))) al.push('cochez les frères qualifiés pour la sono/vidéo');
+        return al.length ? `<div class="notice warn small" style="margin:0">${al.join(' · ')}</div>` : ''; })()}
       <datalist id="pgL">${noms.map(n => `<option value="${api.esc(n)}">`).join('')}</datalist>
       <div class="table-wrap"><table class="list zebra"><thead><tr><th></th>${JN.map(j => `<th>${j}${date(j)}</th>`).join('')}</tr></thead><tbody>
         <tr><td class="small"><strong>Prière</strong><div class="muted">après le cantique</div></td>${JN.map(j => `<td>${inp(j, 'p1')}</td>`).join('')}</tr>
@@ -698,6 +715,8 @@ App.espAteliers = (() => {
     const G = prgOf(E, C), save = () => api.save();
     for (const i of api.$$('[data-pg]', el)) i.addEventListener('change', e => { const [j, k] = i.dataset.pg.split('|'); (G[j] ??= {})[k] = e.target.value.trim(); save(); });
     api.$('#gProp', el)?.addEventListener('click', () => { prgProposer(E, C); save(); draw(); });
+    api.$('#gTout', el)?.addEventListener('click', async () => { if (JN.some(j => G[j]?.p1 || G[j]?.p2 || G[j]?.p3 || G[j]?.s) && !await api.confirm('Tout proposer', 'Refaire toute la rotation des prières et de la sono/vidéo ? Vos choix seront remplacés (« Compléter » les garde).', 'Tout refaire')) return; prgProposer(E, C, true); save(); draw(); });
+    for (const b of api.$$('[data-sono]', el)) b.addEventListener('change', e => { const p = E.eleves.find(x => x.id === b.dataset.sono); if (!p) return; if (e.target.checked) p.sono = true; else delete p.sono; save(); draw(); });
     api.$('#gImp', el)?.addEventListener('click', async () => {
       const file = await api.pickFile('.docx'); if (!file) return;
       try { const D = data(E), old = D.prgDoc; D.prgDoc = await api.docs.add(file, {module: 'esp', kind: 'esp-programme'});
