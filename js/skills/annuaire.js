@@ -57,9 +57,61 @@ App.annuaire = (() => {
     return {find: q => (m.get(keyOf(q)) || []).find(x => sameP(x, q)), has: q => !!(m.get(keyOf(q)) || []).find(x => sameP(x, q))};
   }
   const findByName = name => { const k = api.norm(name); return api.data.persons.find(p => keyOf(p) === k || api.norm(`${p.nom} ${p.prenom}`) === k); };
+  /* ---------- Orthographe des assemblées : « St Lo », « Saint-Lô », « SAINT LO » désignent la même assemblée ---------- */
+  const asmKey = n => api.norm(n).replace(/\./g, ' ').replace(/^assemblee (de |d )?/, '').replace(/\bste\b/g, 'sainte').replace(/\bst\b/g, 'saint').replace(/\s+/g, ' ').trim();
+  const lev = (a, b) => { if (Math.abs(a.length - b.length) > 2) return 9; const d = Array.from({length: a.length + 1}, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; };
+  const officielles = () => (api.moduleData('circonscription', {assemblees: []}).assemblees || []).filter(Boolean);
+  // orthographe de référence d'un groupe de variantes : celle de la circonscription, sinon celle qui a un numéro, sinon la plus utilisée
+  function reference(noms) {
+    const off = officielles().find(o => noms.some(n => asmKey(n) === asmKey(o)));
+    const uses = n => api.data.persons.filter(p => p.assemblee === n).length, cong = n => api.data.congregations.find(c => c.nom === n);
+    const cands = [...new Set(noms)].sort((a, b) => (!!cong(b)?.numero - !!cong(a)?.numero) || uses(b) - uses(a) || (/[À-ÿ-]/.test(b) - /[À-ÿ-]/.test(a)) || b.length - a.length);
+    return (off && cands.find(n => asmKey(n) === asmKey(off) && n.toUpperCase() === off.toUpperCase())) || (off ? off.toUpperCase() : cands[0]);
+  }
+  // nom de l'assemblée tel qu'il est enregistré (l'assemblée est créée si elle n'existe pas)
   function ensureCongregation(name) {
-    const n = String(name || '').trim(); if (!n) return;
-    if (!api.data.congregations.some(c => api.norm(c.nom) === api.norm(n))) api.data.congregations.push({id: api.uid(), nom: n.toUpperCase(), numero: ''});
+    const n = String(name || '').trim(); if (!n) return n;
+    const k = asmKey(n), ex = api.data.congregations.filter(c => asmKey(c.nom) === k);
+    if (ex.length) return reference(ex.map(c => c.nom));
+    const off = officielles().find(o => asmKey(o) === k), nom = (off || n).toUpperCase();
+    api.data.congregations.push({id: api.uid(), nom, numero: ''}); return nom;
+  }
+  // écarts : noms de l'annuaire (personnes et assemblées) qui ne sont pas l'orthographe de référence
+  function ecartsAssemblees() {
+    const d = api.data, groupes = new Map();
+    for (const n of [...d.congregations.map(c => c.nom), ...d.persons.map(p => p.assemblee)].filter(Boolean)) { const k = asmKey(n); (groupes.get(k) || groupes.set(k, new Set()).get(k)).add(n); }
+    const refs = new Map([...groupes].map(([k, v]) => [k, reference([...v].filter(n => d.congregations.some(c => c.nom === n)).length ? [...v].filter(n => d.congregations.some(c => c.nom === n)) : [...v])]));
+    const out = [];
+    // assemblées inconnues (aucune assemblée enregistrée de même orthographe) : la plus proche est proposée
+    const connues = [...refs].filter(([k]) => d.congregations.some(c => asmKey(c.nom) === k) || officielles().some(o => asmKey(o) === k));
+    for (const [k, v] of groupes) {
+      let ref = refs.get(k);
+      if (!connues.some(([kk]) => kk === k)) { const pr = connues.map(([kk, r]) => [r, kk.includes(k) || k.includes(kk) ? 1 : lev(k, kk)]).sort((a, b) => a[1] - b[1])[0]; ref = pr && pr[1] <= 2 ? pr[0] : ''; }
+      for (const n of v) if (n !== ref) { const nb = d.persons.filter(p => p.assemblee === n).length; if (nb || (ref && d.congregations.some(c => c.nom === n))) out.push({nom: n, ref, nb, inconnue: !connues.some(([kk]) => kk === k)}); }
+    }
+    return out.sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  }
+  async function verifierAssemblees() {
+    const E = ecartsAssemblees(), d = api.data;
+    if (!E.length) { api.toast('Toutes les assemblées des personnes sont écrites comme dans l’onglet « Assemblées ».'); return false; }
+    const refs = [...new Set([...d.congregations.map(c => c.nom), ...officielles().map(o => o.toUpperCase())])].sort((a, b) => a.localeCompare(b, 'fr'));
+    const r = await api.modal({title: 'Orthographe des assemblées', wide: true, body: `<p class="small muted" style="margin-top:0">Ces noms d’assemblée ne sont pas écrits comme dans l’onglet « Assemblées »${officielles().length ? ' (référence : les assemblées de la circonscription)' : ''}. Choisissez la bonne orthographe : les personnes sont corrigées et les assemblées en double sont fusionnées.</p>
+      <div class="table-wrap"><table class="list zebra"><thead><tr><th></th><th>Écrit</th><th>Personnes</th><th>Corriger en</th></tr></thead><tbody>
+      ${E.map((x, i) => `<tr><td><input type="checkbox" data-i="${i}" ${x.ref ? 'checked' : ''}></td><td><strong>${api.esc(x.nom)}</strong>${x.inconnue ? '<div class="small muted">assemblée inconnue</div>' : ''}</td><td>${x.nb}</td>
+        <td><select data-s="${i}" style="width:auto"><option value="">— choisir —</option>${refs.map(n => `<option ${n === x.ref ? 'selected' : ''}>${api.esc(n)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`,
+      actions: [{label: 'Annuler', value: null}, {label: 'Corriger', kind: 'primary', onClick: b => E.map((x, i) => ({...x, ok: api.$(`[data-i="${i}"]`, b).checked, vers: api.$(`[data-s="${i}"]`, b).value})).filter(x => x.ok && x.vers && x.vers !== x.nom)}]});
+    if (!r || !r.length) return false;
+    let np = 0;
+    for (const x of r) {
+      for (const p of d.persons) if (p.assemblee === x.nom) { p.assemblee = x.vers; np++; }
+      if (!d.congregations.some(c => c.nom === x.vers)) { const off = d.congregations.find(c => c.nom === x.nom); d.congregations.push({id: api.uid(), nom: x.vers, numero: off?.numero || ''}); }
+      const cible = d.congregations.find(c => c.nom === x.vers), dbl = d.congregations.filter(c => c.nom === x.nom);
+      for (const c of dbl) { if (!cible.numero && c.numero) cible.numero = c.numero; }
+      d.congregations = d.congregations.filter(c => c.nom !== x.nom);
+    }
+    api.save(); api.toast(`${np} personne${np > 1 ? 's' : ''} corrigée${np > 1 ? 's' : ''}, ${r.length} orthographe${r.length > 1 ? 's' : ''} remplacée${r.length > 1 ? 's' : ''}.`);
+    return true;
   }
 
   /* ---------- Fiche personne ---------- */
@@ -255,7 +307,7 @@ App.annuaire = (() => {
       if (!emailOk(p.email)) { err.textContent = 'L’adresse mail semble mal formée (vérifiez les points et le @).'; err.classList.remove('hidden'); return false; }
       const dup = api.data.persons.find(x => x.id !== p.id && sameP(x, p));
       if (dup && !await api.confirm('Doublon possible', `${fullName(dup)} existe déjà dans l’annuaire (${dup.assemblee || 'sans assemblée'}). Enregistrer quand même ?`, 'Enregistrer')) return false;
-      ensureCongregation(p.assemblee);
+      if (p.assemblee) p.assemblee = ensureCongregation(p.assemblee);
       if (isNew) api.data.persons.push(p); else Object.assign(person, p);
       if (photoChanged) await api.photos.set(p.id, photo);
       api.save(); api.toast(isNew ? 'Personne ajoutée' : 'Fiche enregistrée'); return 'saved';
@@ -488,10 +540,10 @@ App.annuaire = (() => {
     if (!result) return;
     if (compare) { if (await compareFlow(result.unique, result.mapped, file.name) && onDone) onDone(); return; }
     const addRole = (q, role) => { if (role) q.resp = [...new Set([...(Array.isArray(q.resp) ? q.resp : []), role])]; };
-    for (const {resp, ...p} of result.toAdd) { const q = {id: api.uid(), ...p}; api.data.persons.push(q); addRole(q, resp); ensureCongregation(p.assemblee); }
+    for (const {resp, ...p} of result.toAdd) { const q = {id: api.uid(), ...p}; if (q.assemblee) q.assemblee = ensureCongregation(q.assemblee); api.data.persons.push(q); addRole(q, resp); }
     const phMap = {};
     for (const src of result.toAdd) if (src.$photo) { const q = api.data.persons.find(x => x.nom === src.nom && x.prenom === src.prenom && x.assemblee === src.assemblee); if (q) phMap[q.id] = src.$photo; }
-    for (const {resp, ...p} of result.toMerge) { const q = result.existing.find(p); for (const f in p) if (!q[f] && p[f]) q[f] = p[f]; addRole(q, resp); ensureCongregation(p.assemblee); }
+    for (const {resp, ...p} of result.toMerge) { const q = result.existing.find(p); for (const f in p) if (!q[f] && p[f]) q[f] = p[f]; addRole(q, resp); if (q.assemblee) q.assemblee = ensureCongregation(q.assemblee); }
     await api.photos.load();
     for (const src of result.toMerge) if (src.$photo) { const q = result.existing.find(src); if (q && !api.photos.get(q.id)) phMap[q.id] = src.$photo; }
     const nPhotos = await savePhotos(phMap);
@@ -579,7 +631,7 @@ App.annuaire = (() => {
     // responsabilité unique dans une assemblée (CCA, secrétaire, resp. prédication) : retirée à celui qui l'avait
     const giveRole = (p, role) => { if (ROLES_ANCIEN.includes(role)) for (const q of api.data.persons) if (q !== p && api.norm(q.assemblee) === api.norm(p.assemblee) && (q.resp || []).includes(role)) q.resp = q.resp.filter(r => r !== role);
       p.resp = [...new Set([...(Array.isArray(p.resp) ? p.resp : []), role])]; };
-    for (const i of plan.add) { const {resp, ...rest} = nouveaux[i]; const p = {id: api.uid(), ...rest}; api.data.persons.push(p); addedP.push(p); ensureCongregation(p.assemblee); if (resp) giveRole(p, resp); }
+    for (const i of plan.add) { const {resp, ...rest} = nouveaux[i]; const p = {id: api.uid(), ...rest}; if (p.assemblee) p.assemblee = ensureCongregation(p.assemblee); api.data.persons.push(p); addedP.push(p); ensureCongregation(p.assemblee); if (resp) giveRole(p, resp); }
     for (const id of plan.mod) { const [i, j] = id.split('.').map(Number); const m = modifs[i], c = m.changes[j]; if (c.k === 'resp') { giveRole(m.person, c.val); continue; } m.person[c.k] = c.k === 'nom' ? c.val.toUpperCase() : c.val; if (c.k === 'assemblee') ensureCongregation(c.val); if (c.k === 'fonction') m.person.fctAt = Date.now(); }
     // photos cochées : personne déjà dans l'annuaire, ou ajoutée à l'instant
     const phMap = {};
@@ -758,6 +810,7 @@ App.annuaire = (() => {
           <button class="btn ghost" id="aRaz" style="display:none">✕ Effacer les filtres</button>
           <span class="small muted" id="aCount"></span></div>
           <div id="aChips" class="row" style="gap:6px;flex-wrap:wrap;margin:-4px 0 10px"></div>
+          ${(() => { const E = ecartsAssemblees(), n = E.reduce((t, x) => t + x.nb, 0); return E.length ? `<div class="notice warn small" style="margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>${n} personne${n > 1 ? 's ont' : ' a'} une assemblée écrite autrement que dans l’onglet « Assemblées » (${E.slice(0, 4).map(x => '« ' + api.esc(x.nom) + ' »').join(', ')}${E.length > 4 ? '…' : ''}).</span><button class="btn" id="aVerAsm">Vérifier l’orthographe</button></div>` : ''; })()}
           <div id="aComite" style="margin-bottom:10px"></div>
           <div class="table-wrap"><table class="list"><thead><tr><th style="width:48px"></th><th>Nom</th><th>Prénom</th><th>Naissance</th><th>Baptême</th><th>Fonction</th><th>Portable</th><th>Mail</th><th>Adresse</th><th>CP</th><th>Ville</th></tr></thead><tbody id="aRows"></tbody></table></div>`;
         // Photo (ou initiales) en tête de ligne
@@ -824,6 +877,7 @@ App.annuaire = (() => {
       api.$$('[data-tab]', el).forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; render(); }));
       api.$('#aAdd', el).addEventListener('click', async () => { if (await (tab === 'personnes' ? editPerson() : editCongregation())) render(); });
       api.$('#aDup', el).addEventListener('click', async () => { await showDuplicates(); render(); });
+      api.$('#aVerAsm', el)?.addEventListener('click', async () => { if (await verifierAssemblees()) render(); });
       api.$('#aPho', el).addEventListener('click', async () => { await photosMenu(); render(); });
       api.$('#aImp', el).addEventListener('click', () => importFlow(render));
       api.$('#aCmp', el).addEventListener('click', () => importFlow(render, 'compare'));
@@ -832,7 +886,7 @@ App.annuaire = (() => {
     render();
   }
 
-  return {mount, editPerson, resizePhoto, importPhotos, fullName, keyOf, findByName, splitName, ensureCongregation, emailOk, parseDate, fmtDate, yearsSince};
+  return {mount, verifierAssemblees, ecartsAssemblees, asmKey, editPerson, resizePhoto, importPhotos, fullName, keyOf, findByName, splitName, ensureCongregation, emailOk, parseDate, fmtDate, yearsSince};
 })();
 
 App.registerSkill({
