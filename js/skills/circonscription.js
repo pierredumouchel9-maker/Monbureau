@@ -236,18 +236,29 @@ App.circo = (() => {
   }
   function baptCycle(c) {
     const per = cyclePeriode(c); if (!per) return null;
-    const acs = (store().baptemes || []).filter(a => a.date && a.date >= per[0] && a.date <= per[1]);
+    let acs = (store().baptemes || []).filter(a => a.date && a.date >= per[0] && a.date <= per[1]);
+    // aucune assemblée de circonscription dans la période du cycle : celles de son année de service
+    if (!acs.length) { const yc = +(/(\d{4})/.exec(c.code || c.libelle || '') || [])[1]; if (yc) acs = (store().baptemes || []).filter(a => a.date && anneeServ(a.date) === yc - 1); }
     if (!acs.length) return null;
     const par = {}; for (const x of acs.flatMap(a => a.baptises || [])) { const k = store().assemblees.find(a => ckey(a) === ckey(x.asm || '')) || x.asm || '—'; par[k] = (par[k] || 0) + 1; }
     return {acs, par, total: acs.reduce((t, a) => t + (a.baptises || []).length, 0)};
   }
+  // colonne « Bapt. » : si le cycle n'a aucun chiffre de baptêmes, on prend ceux de l'onglet Baptêmes (assemblées de circonscription)
+  function withBapt(cy) { if (!cy) return cy; const bc = baptCycle(cy); if (!bc || counted().some(a => n(cy.valeurs[a]?.bapt) !== null)) return cy;
+    const v = {}; for (const a of Object.keys(cy.valeurs || {})) v[a] = {...cy.valeurs[a]}; for (const a of store().assemblees.filter(x => !isGroup(x))) { v[a] ??= {}; v[a].bapt = bc.par[a] || 0; } return {...cy, valeurs: v, $ac: bc}; }
+  // population d'une assemblée : Territoires S-13 (zone), sinon le champ « Population » de la fiche
+  function popOf(a) {
+    try { const z = App.terr?.zone(a); if (z?.habitants) return z.habitants; } catch (e) { console.warn(e); }
+    const t = String(store().fiches?.[a]?.population || '').replace(/[\s\u00a0\u202f.]/g, ''), m = /\d{3,}/.exec(t); return m ? +m[0] : null;
+  }
+  const milliers = v => Math.round(v).toLocaleString('fr-FR');
+  const unPour = (hab, pr) => hab > 0 && pr > 0 ? Math.round(hab / pr) : null;
 
   async function cyclePdf(c, withGroups) {
     const {PDFDocument, StandardFonts, rgb} = window.PDFLib, T = t => App.pdf.clean(String(t ?? ''));
     let prev = prevCycle(c); const S = store(), asmsAll = S.assemblees, asmsN = asmsAll.filter(a => !isGroup(a));
     // colonne « Bapt. » : si le cycle n'a aucun chiffre de baptêmes, on prend ceux de l'onglet Baptêmes (assemblées de circonscription du cycle)
-    const withAC = cy => { if (!cy) return cy; const bc = baptCycle(cy); if (!bc || counted().some(a => n(cy.valeurs[a]?.bapt) !== null)) return cy;
-      const v = {}; for (const a of Object.keys(cy.valeurs || {})) v[a] = {...cy.valeurs[a]}; for (const a of asmsN) { v[a] ??= {}; v[a].bapt = bc.par[a] || 0; } return {...cy, valeurs: v, $ac: bc}; };
+    const withAC = withBapt;
     c = withAC(c); prev = withAC(prev); const tot = totals(c);
     const doc = await PDFDocument.create(), R = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold), I = await doc.embedFont(StandardFonts.HelveticaOblique);
     doc.setTitle(T(`Bilan du cycle ${c.code}`));
@@ -371,12 +382,16 @@ App.circo = (() => {
     const c = cycles.find(x => x.id === state.cycle) || cycles.at(-1); state.cycle = c.id;
     const prev = prevCycle(c), tot = totals(c), ptot = prev ? totals(prev) : null;
     const inds = IND.filter(i => i.g === state.group);
+    // tableau : baptêmes repris de l'onglet Baptêmes quand le cycle n'en a pas (hors saisie)
+    const cT = state.edit ? c : withBapt(c), pT = state.edit || !prev ? prev : withBapt(prev), totT = state.edit ? tot : totals(cT);
+    const terr = state.group === 'Territoires', prOf = a => n(c.valeurs[a]?.procl) || (App.terr?.procl(a)?.n ?? null);
+    const popTd = a => { const h = popOf(a), r = unPour(h, prOf(a)); return `<td style="text-align:right;white-space:nowrap">${h ? milliers(h) : '<span class="muted">—</span>'}</td><td style="text-align:right;white-space:nowrap">${r ? `1 pour <strong>${milliers(r)}</strong>` : '<span class="muted">—</span>'}</td>`; };
     const delta = (v, p) => {
       if (v === null || p === null || p === undefined || v === p) return '';
       const d = v - p; return `<span class="small" style="color:${d > 0 ? 'var(--ok)' : 'var(--danger)'};margin-left:3px">${d > 0 ? '+' : ''}${fmt(d)}</span>`;
     };
     const cell = (a, i) => {
-      const v = n(c.valeurs[a]?.[i.k]), p = prev ? n(prev.valeurs[a]?.[i.k]) : null;
+      const v = n(cT.valeurs[a]?.[i.k]), p = pT ? n(pT.valeurs[a]?.[i.k]) : null;
       if (state.edit) return `<td><input type="number" min="0" step="1" data-a="${api.esc(a)}" data-k="${i.k}" value="${v ?? ''}" style="width:72px;padding:4px 6px"></td>`;
       return `<td style="text-align:right;white-space:nowrap">${fmt(v)}${state.compare ? delta(v, p) : ''}</td>`;
     };
@@ -409,14 +424,15 @@ App.circo = (() => {
       <div class="tabs">${GROUPS.map(g => `<button data-g="${g}" class="${g === state.group ? 'active' : ''}">${g}</button>`).join('')}
         <label class="row small" style="margin-left:auto;padding:0 8px"><input type="checkbox" id="cGrp" ${state.groups ? 'checked' : ''}> Compter les groupes dans les totaux</label>
         <label class="row small" style="padding:0 8px"><input type="checkbox" id="cCmp" ${state.compare ? 'checked' : ''} ${prev ? '' : 'disabled'}> Écart avec ${prev ? prev.code : 'le cycle précédent'}</label></div>
-      <div class="table-wrap"><table class="list zebra"><thead><tr><th>Assemblée</th>${inds.map(i => `<th style="text-align:right" title="${api.esc(i.t || i.l)}">${api.esc(i.l)}</th>`).join('')}<th>Remarques</th></tr></thead><tbody>
-        ${S.assemblees.map(a => `<tr><td style="white-space:nowrap">${isGroup(a) ? '<span class="muted">↳ </span>' : ''}<a href="#/circonscription/assemblee/${encodeURIComponent(a)}">${api.esc(a)}</a>${badges(a) ? '<div style="margin-top:2px;white-space:normal">' + badges(a) + '</div>' : ''}</td>${inds.map(i => cell(a, i)).join('')}
+      <div class="table-wrap"><table class="list zebra"><thead><tr><th>Assemblée</th>${inds.map(i => `<th style="text-align:right" title="${api.esc(i.t || i.l)}">${api.esc(i.l)}</th>`).join('')}${terr ? '<th style="text-align:right" title="Habitants du territoire (Territoires S-13, sinon fiche de l’assemblée)">Population</th><th style="text-align:right" title="Habitants divisés par le nombre de proclamateurs du cycle">1 procl. pour</th>' : ''}<th>Remarques</th></tr></thead><tbody>
+        ${S.assemblees.map(a => `<tr><td style="white-space:nowrap">${isGroup(a) ? '<span class="muted">↳ </span>' : ''}<a href="#/circonscription/assemblee/${encodeURIComponent(a)}">${api.esc(a)}</a>${badges(a) ? '<div style="margin-top:2px;white-space:normal">' + badges(a) + '</div>' : ''}</td>${inds.map(i => cell(a, i)).join('')}${terr ? (isGroup(a) ? '<td></td><td></td>' : popTd(a)) : ''}
           <td class="small muted">${state.edit ? `<input type="text" data-note="${api.esc(a)}" value="${api.esc(c.notes[a] || '')}" style="min-width:200px;padding:4px 6px">` : api.esc(c.notes[a] || '')}</td></tr>`).join('')}
         <tr style="font-weight:700;background:var(--bg)"><td>Total circonscription</td>${inds.map(i => { const cd = state.compare ? commonDelta(c, prev, i.k) : null; const full = tot.$n[i.k] === counted().length;
-          return `<td style="text-align:right;white-space:nowrap">${fmt(tot[i.k])}${cd && cd.d ? `<span class="small" style="color:${cd.d > 0 ? 'var(--ok)' : 'var(--danger)'};margin-left:3px">${cd.d > 0 ? '+' : ''}${fmt(cd.d)}</span>` : ''}${tot[i.k] !== null && !full ? `<div class="small muted" style="font-weight:400">${tot.$n[i.k]}/${counted().length}</div>` : ''}</td>`; }).join('')}
+          return `<td style="text-align:right;white-space:nowrap">${fmt(totT[i.k])}${cd && cd.d ? `<span class="small" style="color:${cd.d > 0 ? 'var(--ok)' : 'var(--danger)'};margin-left:3px">${cd.d > 0 ? '+' : ''}${fmt(cd.d)}</span>` : ''}${totT[i.k] !== null && totT.$n[i.k] !== counted().length ? `<div class="small muted" style="font-weight:400">${totT.$n[i.k]}/${counted().length}</div>` : ''}</td>`; }).join('')}${terr ? (() => { let h = 0, pr = 0, k = 0; for (const a of counted().filter(x => !isGroup(x))) { const v = popOf(a), q = prOf(a); if (v && q) { h += v; pr += q; k++; } } const r = unPour(h, pr);
+            return `<td style="text-align:right;white-space:nowrap">${h ? milliers(h) : ''}${h && k < counted().filter(x => !isGroup(x)).length ? `<div class="small muted" style="font-weight:400">${k} assemblées</div>` : ''}</td><td style="text-align:right;white-space:nowrap">${r ? `1 pour ${milliers(r)}` : ''}</td>`; })() : ''}
           <td class="small muted" style="font-weight:400">${state.groups ? 'groupes compris' : 'hors groupes'} · écarts calculés sur les assemblées renseignées aux deux cycles</td></tr>
-        <tr class="small muted"><td>% des proclamateurs / territoires</td>${inds.map(i => `<td style="text-align:right">${RATIO[i.k] ? (() => { let a = 0, b = 0; for (const x of counted()) { const v = n(c.valeurs[x]?.[i.k]), d = n(c.valeurs[x]?.[RATIO[i.k]]); if (v !== null && d) { a += v; b += d; } } return b ? pct(a, b) : ''; })() : ''}</td>`).join('')}<td></td></tr>
-        <tr class="small muted"><td>Moyenne par assemblée</td>${inds.map(i => { const vals = S.assemblees.filter(a => !isGroup(a)).map(a => n(c.valeurs[a]?.[i.k])).filter(v => v !== null); return `<td style="text-align:right">${vals.length ? fmt(vals.reduce((s, v) => s + v, 0) / vals.length) : ''}</td>`; }).join('')}<td></td></tr>
+        <tr class="small muted"><td>% des proclamateurs / territoires</td>${inds.map(i => `<td style="text-align:right">${RATIO[i.k] ? (() => { let a = 0, b = 0; for (const x of counted()) { const v = n(c.valeurs[x]?.[i.k]), d = n(c.valeurs[x]?.[RATIO[i.k]]); if (v !== null && d) { a += v; b += d; } } return b ? pct(a, b) : ''; })() : ''}</td>`).join('')}${terr ? '<td></td><td></td>' : ''}<td></td></tr>
+        <tr class="small muted"><td>Moyenne par assemblée</td>${inds.map(i => { const vals = S.assemblees.filter(a => !isGroup(a)).map(a => n(cT.valeurs[a]?.[i.k])).filter(v => v !== null); return `<td style="text-align:right">${vals.length ? fmt(vals.reduce((s, v) => s + v, 0) / vals.length) : ''}</td>`; }).join('')}${terr ? '<td></td><td></td>' : ''}<td></td></tr>
       </tbody></table></div>
       <div class="stack" style="margin-top:20px">
         <div class="card stack"><div class="row" style="justify-content:space-between"><strong>Évolution de la circonscription</strong>
@@ -1634,7 +1650,9 @@ App.circo = (() => {
             + stat('Études bibliques', sum('eb'), (() => { const eb = st => live.filter(r => r.e.statut === st).reduce((t, r) => t + (Number(r.e.eb) || 0), 0);
               return ['PP', 'PAP', 'PS'].filter(st => eb(st) || cnt(st)).map(st => `${eb(st)} EB par ${st}`).join('<br>'); })())
             + stat('IR', live.filter(r => r.e.ir > 0).length, sum('ir') > live.filter(r => r.e.ir > 0).length ? `<span class="muted">${sum('ir')} fois au total</span>` : '')
-            + stat('IN', cnt('IN'), nouv(evtCount('Devenu inactif'), 'nouveau(x)'));
+            + stat('IN', cnt('IN'), nouv(evtCount('Devenu inactif'), 'nouveau(x)'))
+            + (() => { const h = popOf(asm), pr = s21 || tot || n(c.valeurs[asm]?.procl), r = unPour(h, pr);
+              return stat('Population', h ? milliers(h) : '—', h ? (r ? `<strong>1 proclamateur pour ${milliers(r)} habitants</strong>` : '') : '<span class="muted">à saisir dans Territoires S-13</span>'); })();
         })()}
       </div>
       <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin-bottom:14px">
