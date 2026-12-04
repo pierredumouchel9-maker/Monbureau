@@ -1535,7 +1535,7 @@ App.circo = (() => {
     for (const g of plan) for (const r of g.rows) {
       if (!r.person) {
         if (!ok.add) continue;
-        r.person = {id: api.uid(), civilite: '', prenom: r.prenom, nom: r.nom.toUpperCase(), naissance: r.naissance, bapteme: r.bapteme, fonction: r.fonction, assemblee: g.asm, notes: 'Ajouté depuis le classeur d’analyse'};
+        r.person = {id: api.uid(), civilite: '', prenom: r.prenom, nom: r.nom.toUpperCase(), naissance: r.naissance, bapteme: r.bapteme, fonction: r.fonction, assemblee: App.annuaire.ensureCongregation(g.asm), notes: 'Ajouté depuis le classeur d’analyse'};
         api.data.persons.push(r.person); added++;
       } else if (ok.fct && r.fonction && !r.person.fonction) r.person.fonction = r.fonction;
       for (const c of S.cycles) { const v = r.cycles[c.code]; if (v) suivi(c)[r.person.id] = {...v, fct: r.fonction || r.person.fonction || ''}; }
@@ -1747,7 +1747,7 @@ App.circo = (() => {
     });
     api.$('#pAdd', el).addEventListener('click', async () => {
       const r = await App.annuaire.editPerson(); if (!r) return;
-      const p = api.data.persons.at(-1); if (p && !p.assemblee) { p.assemblee = asm; api.save(); }
+      const p = api.data.persons.at(-1); if (p && !p.assemblee) { p.assemblee = App.annuaire.ensureCongregation(asm); api.save(); }
       redraw();
     });
     api.$('#pTab', el).addEventListener('click', e => {
