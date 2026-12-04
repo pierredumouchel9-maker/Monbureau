@@ -54,7 +54,10 @@ App.annuaire = (() => {
   function indexOf(list) {
     const m = new Map();
     for (const p of list) { const k = keyOf(p); if (!m.has(k)) m.set(k, []); m.get(k).push(p); }
-    return {find: q => (m.get(keyOf(q)) || []).find(x => sameP(x, q)), has: q => !!(m.get(keyOf(q)) || []).find(x => sameP(x, q))};
+    const un = q => (m.get(keyOf(q)) || []).find(x => sameP(x, q));
+    // la même personne écrite à l'envers (« DUPONT Jean » / « JEAN Dupont ») est retrouvée aussi
+    const find = q => un(q) || (q.nom && q.prenom ? un({...q, prenom: q.nom, nom: q.prenom}) : undefined);
+    return {find, has: q => !!find(q)};
   }
   const findByName = name => { const k = api.norm(name); return api.data.persons.find(p => keyOf(p) === k || api.norm(`${p.nom} ${p.prenom}`) === k); };
   /* ---------- Orthographe des assemblées : « St Lo », « Saint-Lô », « SAINT LO » désignent la même assemblée ---------- */
@@ -105,6 +108,45 @@ App.annuaire = (() => {
       for (const p of d.persons) if (p.assemblee === x.nom) { p.assemblee = vers; np++; }
     }
     api.save(); api.toast(`${np} personne${np > 1 ? 's' : ''} corrigée${np > 1 ? 's' : ''}${na ? `, ${na} assemblée${na > 1 ? 's' : ''} ajoutée${na > 1 ? 's' : ''} à l’onglet` : ''}.`);
+    return true;
+  }
+
+  /* ---------- Nom et prénom inversés (« PIERRE » en nom, « Dupont » en prénom) ---------- */
+  const PRENOMS = new Set('aaron abel adele adeline adrien agathe agnes alain alban albert alberto alexandra alexandre alexandrine alexis alfred alice aline alix amandine amelie anais andre andrea angela angelique anita anna anne annick annie anthony antoine antonio armand arnaud arthur audrey augustin aurelie aurelien axel aymeric baptiste barbara basile bastien beatrice benedicte benjamin benoit bernadette bernard bertrand blaise blandine brigitte bruno camille carine carla carole caroline catherine cecile celine chantal charlene charles charlotte chloe christian christiane christine christophe claire clara claude claudette claudine clement clementine colette coralie corinne cyril cyrille damien daniel daniele danielle david deborah delphine denis denise didier dimitri dominique dorian dylan edith edouard eliane elie elisabeth elise elodie eloise elsa emeline emile emilie emma emmanuel emmanuelle enzo eric erica estelle esther etienne eugene eva evelyne fabien fabienne fabrice fanny felix fernand fernande flavie florence florent florian francine francis francisco franck francois francoise frederic frederique gabriel gabrielle gael gaelle gaetan gauthier genevieve georges gerald geraldine gerard germain germaine gilbert gilberte gilles ginette gisele gregory guillaume guy guylaine helene henri henriette herve hugo hugues ines irene isaac isabelle jacqueline jacques james jean jeanine jeanne jeannine jeremie jeremy jerome joao joel joelle johan jonathan jordan jose josee joseph josephine josiane josue judith jules julia julie julien juliette justin karine kevin laetitia laura laure laurence laurent lea leila leo leon leonard leonie liliane lina lionel lisa loic louis louise luc luca lucas lucie lucien lucienne ludovic lydie madeleine maelle manon manuel manuela marc marcel marcelle marguerite maria marianne marie marielle marine mario marion marius marlene marthe martial martin martine mathieu mathilde matthieu maud maurice maxime mehdi melanie melissa michael michel michele micheline mickael mireille monique morgane muriel myriam nadege nadia nadine natacha nathalie nathan nicolas nicole noel noemie norbert oceane odette odile olivia olivier pascal pascale patrice patricia patrick paul paule paulette pauline pedro philippe pierre pierrette quentin rachel raphael raymond raymonde rebecca regine regis remi remy renaud rene renee richard robert roger roland romain romane rosa rose sabine sabrina samuel sandra sandrine sara sarah sebastien serge severine simon simone solange sonia sophie stephane stephanie suzanne sylvain sylvie tatiana theo therese thibault thierry thomas timothee tristan valentin valerie vanessa veronique victor victoria vincent virginie vivien vivienne xavier yann yannick yolande yves yvette yvon yvonne zoe'.split(' '));
+  const tete = s => api.norm(s).split(/[\s\-']+/).filter(t => t.length > 1)[0] || '';
+  const estPrenom = s => PRENOMS.has(tete(s));
+  const casse = s => String(s || '').toLowerCase().replace(/(^|[\s\-'’])([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase());
+  const inverse = p => ({prenom: casse(p.nom), nom: String(p.prenom || '').toUpperCase()});
+  // fiches dont le nom et le prénom semblent échangés : le nom est un prénom courant et pas le prénom,
+  // ou le « prénom » est le nom de famille d'autres personnes de l'assemblée
+  function inversions() {
+    const d = api.data, nomsAsm = new Map();
+    for (const q of d.persons) { const k = api.norm(q.assemblee || ''); (nomsAsm.get(k) || nomsAsm.set(k, new Map()).get(k)).set(api.norm(q.nom || ''), ((nomsAsm.get(k).get(api.norm(q.nom || ''))) || 0) + 1); }
+    const out = [];
+    for (const p of d.persons) {
+      if (p.ordreOk || !p.nom || !p.prenom) continue;
+      const a = estPrenom(p.nom), b = estPrenom(p.prenom), fam = nomsAsm.get(api.norm(p.assemblee || '')) || new Map();
+      const famP = (fam.get(api.norm(p.prenom)) || 0) > 0, famN = (fam.get(api.norm(p.nom)) || 0) > 1;
+      let raison = '';
+      if (a && !b) raison = `« ${casse(p.nom)} » est un prénom`;
+      else if (famP && !famN && (!b || a)) raison = `« ${p.prenom.toUpperCase()} » est le nom d’autres personnes de l’assemblée`;
+      if (!raison) continue;
+      const inv = inverse(p), double = d.persons.find(q => q !== p && keyOf(q) === keyOf(inv));
+      out.push({p, inv, raison, double});
+    }
+    return out.sort((x, y) => (x.p.nom || '').localeCompare(y.p.nom || '', 'fr'));
+  }
+  async function verifierInversions() {
+    const L = inversions();
+    if (!L.length) { api.toast('Aucune fiche ne semble avoir le nom et le prénom inversés.'); return false; }
+    const r = await api.modal({title: 'Noms et prénoms inversés ?', wide: true, body: `<p class="small muted" style="margin-top:0">Ces fiches semblent avoir le nom et le prénom échangés. Cochez celles à remettre à l’endroit ; les fiches décochées sont mémorisées comme correctes et ne seront plus proposées.</p>
+      <div class="table-wrap"><table class="list zebra"><thead><tr><th></th><th>Actuellement</th><th>Après inversion</th><th>Assemblée</th><th>Pourquoi</th></tr></thead><tbody>
+      ${L.map((x, i) => `<tr><td><input type="checkbox" data-v="${i}" checked></td><td>${api.esc(x.p.prenom)} <strong>${api.esc((x.p.nom || '').toUpperCase())}</strong></td><td>${api.esc(x.inv.prenom)} <strong>${api.esc(x.inv.nom)}</strong>${x.double ? '<div class="small" style="color:var(--warn)">existe déjà sous ce nom : doublon à fusionner</div>' : ''}</td><td class="small">${api.esc(x.p.assemblee || '')}</td><td class="small muted">${api.esc(x.raison)}</td></tr>`).join('')}</tbody></table></div>`,
+      actions: [{label: 'Annuler', value: null}, {label: 'Valider', kind: 'primary', onClick: b => L.map((x, i) => ({...x, ok: api.$(`[data-v="${i}"]`, b).checked}))}]});
+    if (!r) return false;
+    let n = 0, dbl = 0;
+    for (const x of r) { if (x.ok) { Object.assign(x.p, x.inv); n++; if (x.double) dbl++; } else x.p.ordreOk = true; }
+    api.save(); api.toast(`${n} fiche${n > 1 ? 's' : ''} remise${n > 1 ? 's' : ''} à l’endroit.${dbl ? ` ${dbl} doublon${dbl > 1 ? 's' : ''} à fusionner avec « Doublons ».` : ''}`);
     return true;
   }
 
@@ -269,7 +311,7 @@ App.annuaire = (() => {
         <button type="button" class="btn" id="pPhotoDel" ${photo ? '' : 'style="display:none"'}>Retirer</button></div></div>
       <label class="field"><span>Civilité</span><select name="civilite"><option value=""></option>${['Frère', 'Sœur'].map(v => `<option ${p.civilite === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label class="field"><span>Prénom</span><input type="text" name="prenom" value="${api.esc(p.prenom)}"></label>
-      <label class="field"><span>Nom</span><input type="text" name="nom" value="${api.esc(p.nom)}"></label>
+      <label class="field"><span>Nom <button type="button" class="btn ghost small" id="pSwap" title="Échanger le nom et le prénom" style="padding:0 6px;margin-left:4px">⇄ inverser</button></span><input type="text" name="nom" value="${api.esc(p.nom)}"></label>
       <label class="field"><span>Date de naissance</span><span class="row" style="gap:4px;flex-wrap:nowrap"><input type="date" name="naissance" value="${api.esc(p.naissance)}" max="${new Date().toISOString().slice(0, 10)}" style="flex:1"><button type="button" class="btn ghost" data-clr="naissance" title="Effacer la date" style="padding:4px 8px">✕</button></span></label>
       <label class="field"><span>Date de baptême</span><span class="row" style="gap:4px;flex-wrap:nowrap"><input type="date" name="bapteme" value="${api.esc(p.bapteme)}" max="${new Date().toISOString().slice(0, 10)}" style="flex:1"><button type="button" class="btn ghost" data-clr="bapteme" title="Effacer la date" style="padding:4px 8px">✕</button></span></label>
       <label class="field"><span>Fonction</span><select name="fonction"><option value=""></option>${FONCTIONS.map(v => `<option ${p.fonction === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
@@ -311,6 +353,7 @@ App.annuaire = (() => {
     }});
     return api.modal({title: isNew ? 'Nouvelle personne' : fullName(p), body, actions, onMount: b => {
       api.$('[name=prenom]', b).focus();
+      api.$('#pSwap', b)?.addEventListener('click', () => { const fp = api.$('[name=prenom]', b), fn = api.$('[name=nom]', b); [fp.value, fn.value] = [casse(fn.value), fp.value.toUpperCase()]; });
       // bouton ✕ : efface une date mal saisie (le champ date ne se vide pas facilement au clavier)
       api.$$('[data-clr]', b).forEach(x => x.addEventListener('click', e => { e.preventDefault(); const i = api.$(`[name=${x.dataset.clr}]`, b); i.value = ''; i.dispatchEvent(new Event('input', {bubbles: true})); i.dispatchEvent(new Event('change', {bubbles: true})); }));
       const img = api.$('#pPhoto', b), del = api.$('#pPhotoDel', b), add = api.$('#pPhotoAdd', b);
@@ -480,6 +523,8 @@ App.annuaire = (() => {
             if (headKey && api.norm(r.join(' ')) === headKey) continue; // titres répétés en haut de chaque page
             const get = k => map[k] === undefined ? '' : String(r[map[k]] ?? '').replace(/\u00a0/g, ' ').trim();
             let prenom = get('prenom'), nom = get('nom');
+            // prénom en capitales et nom en minuscules : les deux colonnes sont échangées sur cette ligne
+            { const up = t => t && t === t.toUpperCase() && /[A-ZÀ-Þ]{2}/.test(t); if (map.prenom !== undefined && map.nom !== undefined && up(prenom) && !up(nom) && /[a-zà-ÿ]/.test(nom)) [prenom, nom] = [casse(nom), prenom]; }
             if (map.nom_complet !== undefined && !prenom && !nom) ({prenom, nom} = splitName(get('nom_complet')));
             // Une seule colonne « Nom » contenant « Prénom NOM » : on sépare automatiquement.
             else if (map.prenom === undefined && /\s/.test(nom) && /[a-zà-ÿ]/.test(nom)) ({prenom, nom} = splitName(nom));
@@ -507,6 +552,9 @@ App.annuaire = (() => {
             people.push({civilite: civ(get('civilite')), prenom, nom: nom.toUpperCase(), naissance: parseDate(raw('naissance')), bapteme: parseDate(raw('bapteme')), fonction: fct(get('fonction')), resp: get('resp') ? ROLE_OF(get('resp')) : undefined, assemblee: cong || api.$('#impCong', b).value.trim().toUpperCase(), telephone: tel, fixe,
               email: get('email').replace(/,/g, '.').replace(/\s+/g, ''), adresse: adr, cp: cpv, ville: vil ? vil.toUpperCase() : ''});
           }
+          // colonnes Nom et Prénom échangées dans tout le fichier : la plupart des « noms » sont des prénoms courants
+          { const env = people.filter(p => estPrenom(p.nom) && !estPrenom(p.prenom)).length, ok = people.filter(p => estPrenom(p.prenom) && !estPrenom(p.nom)).length;
+            if (env >= 2 && env > ok * 2) for (const p of people) Object.assign(p, inverse(p)); }
           // Dédoublonnage dans le fichier lui-même puis contre l'annuaire.
           const unique = [];
           for (const p of people) { const q = unique.find(x => sameP(x, p)); if (q) { for (const f in p) if (!q[f] && p[f]) q[f] = p[f]; } else unique.push(p); }
@@ -808,6 +856,7 @@ App.annuaire = (() => {
           <span class="small muted" id="aCount"></span></div>
           <div id="aChips" class="row" style="gap:6px;flex-wrap:wrap;margin:-4px 0 10px"></div>
           ${(() => { const E = ecartsAssemblees(), n = E.reduce((t, x) => t + x.nb, 0); return E.length ? `<div class="notice warn small" style="margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>${n} personne${n > 1 ? 's ont' : ' a'} une assemblée écrite autrement que dans l’onglet « Assemblées » (${E.slice(0, 4).map(x => '« ' + api.esc(x.nom) + ' »').join(', ')}${E.length > 4 ? '…' : ''}).</span><button class="btn" id="aVerAsm">Vérifier l’orthographe</button></div>` : ''; })()}
+          ${(() => { const L = inversions(); return L.length ? `<div class="notice warn small" style="margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>${L.length} fiche${L.length > 1 ? 's semblent' : ' semble'} avoir le nom et le prénom inversés (${L.slice(0, 3).map(x => '« ' + api.esc(x.p.prenom + ' ' + x.p.nom) + ' »').join(', ')}${L.length > 3 ? '…' : ''}).</span><button class="btn" id="aVerInv">Vérifier</button></div>` : ''; })()}
           <div id="aComite" style="margin-bottom:10px"></div>
           <div class="table-wrap"><table class="list"><thead><tr><th style="width:48px"></th><th>Nom</th><th>Prénom</th><th>Naissance</th><th>Baptême</th><th>Fonction</th><th>Portable</th><th>Mail</th><th>Adresse</th><th>CP</th><th>Ville</th></tr></thead><tbody id="aRows"></tbody></table></div>`;
         // Photo (ou initiales) en tête de ligne
@@ -875,6 +924,7 @@ App.annuaire = (() => {
       api.$('#aAdd', el).addEventListener('click', async () => { if (await (tab === 'personnes' ? editPerson() : editCongregation())) render(); });
       api.$('#aDup', el).addEventListener('click', async () => { await showDuplicates(); render(); });
       api.$('#aVerAsm', el)?.addEventListener('click', async () => { if (await verifierAssemblees()) render(); });
+      api.$('#aVerInv', el)?.addEventListener('click', async () => { if (await verifierInversions()) render(); });
       api.$('#aPho', el).addEventListener('click', async () => { await photosMenu(); render(); });
       api.$('#aImp', el).addEventListener('click', () => importFlow(render));
       api.$('#aCmp', el).addEventListener('click', () => importFlow(render, 'compare'));
