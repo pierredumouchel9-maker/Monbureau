@@ -1650,13 +1650,13 @@ App.circo = (() => {
             + stat('Études bibliques', sum('eb'), (() => { const eb = st => live.filter(r => r.e.statut === st).reduce((t, r) => t + (Number(r.e.eb) || 0), 0);
               return ['PP', 'PAP', 'PS'].filter(st => eb(st) || cnt(st)).map(st => `${eb(st)} EB par ${st}`).join('<br>'); })())
             + stat('IR', live.filter(r => r.e.ir > 0).length, sum('ir') > live.filter(r => r.e.ir > 0).length ? `<span class="muted">${sum('ir')} fois au total</span>` : '')
-            + stat('IN', cnt('IN'), nouv(evtCount('Devenu inactif'), 'nouveau(x)'))
-            + (() => { const h = popOf(asm), pr = s21 || tot || n(c.valeurs[asm]?.procl), r = unPour(h, pr);
-              return stat('Population', h ? milliers(h) : '—', h ? (r ? `<strong>1 proclamateur pour ${milliers(r)} habitants</strong>` : '') : '<span class="muted">à saisir dans Territoires S-13</span>'); })();
+            + stat('IN', cnt('IN'), nouv(evtCount('Devenu inactif'), 'nouveau(x)'));
         })()}
       </div>
       <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin-bottom:14px">
         ${stat('De nouveau actifs', evtCount('De nouveau actif'))}${departs.length ? stat('Départs (non comptés)', departs.length, [['Déménagement', 'déménagement(s)'], ['Décédé(e)', 'décès']].map(([k, l]) => { const n2 = departs.filter(r => r.e.evt === k).length; return n2 ? `${n2} ${l}` : ''; }).filter(Boolean).join('<br>')) : ''}${stat('Emménagements', evtCount('Emménagement'))}${stat('Nouveaux dans la liste', evtCount('Nouveau dans la liste'))}${stat('À signaler', rows.filter(r => sigOf(r)).length, '<span style="background:#ffe866;padding:0 4px;border-radius:3px">lignes surlignées</span>')}
+        ${(() => { const pv = live.filter(r => ACTIF(r.e.statut) || r.e.statut === 'PNB'), h = popOf(asm), pr = pv.filter(r => r.e.s21).length || pv.length || n(c.valeurs[asm]?.procl), r = unPour(h, pr);
+          return stat('Population', h ? milliers(h) : '—', h ? (r ? `1 proclamateur pour ${milliers(r)} habitants` : '') : '<span class="muted">à saisir dans Territoires S-13</span>'); })()}
       </div>
       ${(() => { const mv = (c.mouvements || []).filter(m => ckey(m.asm) === ckey(asm)); if (!mv.length) return '';
         const add = mv.filter(m => m.type === 'ajout'), del = mv.filter(m => m.type === 'retrait');
