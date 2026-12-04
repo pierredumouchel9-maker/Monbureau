@@ -1601,7 +1601,7 @@ App.circo = (() => {
     const sum = k => live.reduce((s, r) => s + (Number(r.e[k]) || 0), 0);
     const ppLow = rows.filter(r => r.e.statut === 'PP' && r.e.heures !== null && r.e.heures !== undefined && r.e.heures < objectif).length;
     const statItems = [];
-    const stat = (lab, v, sub = '', red = false) => (statItems.push({lab, v, sub, red}), '') + `<div class="card" style="padding:12px 14px"><div class="muted small" style="min-height:2.6em;line-height:1.3">${lab}</div><div class="stat" style="font-size:22px;text-align:center${red ? ';color:#c81a1a' : ''}">${v}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`;
+    const stat = (lab, v, sub = '', red = false) => (statItems.push({lab, v, sub, red}), '') + `<div class="card" style="padding:10px 10px"><div class="muted small" style="min-height:2.6em;line-height:1.3;hyphens:auto;overflow-wrap:anywhere" lang="fr">${lab}</div><div class="stat" style="font-size:22px;text-align:center${red ? ';color:#c81a1a' : ''}">${v}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`;
     el.innerHTML = `${header('proclamateurs')}
       ${partis.length ? `<div class="notice small row" style="margin-bottom:12px;align-items:center">
         <span style="flex:1">${partis.length} personne(s) partie(s) lors d’un cycle précédent ne figure(nt) plus dans la liste du cycle ${api.esc(c.code)} :
@@ -1622,7 +1622,7 @@ App.circo = (() => {
         <button class="btn" id="pPdf">Bilan PDF (1 page A4 paysage)</button>
         <button class="btn primary" id="pRep">Reporter dans le tableau du cycle</button>
       </div>
-      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin-bottom:14px">
+      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(max(80px,calc((100% - 70px) / 8)),1fr));gap:10px;margin-bottom:14px">
         ${(() => {
           const pc = prevCycle(c);
           const fNow = r => fonctionAt(c, r.p) ?? r.p.fonction ?? '', fPrev = r => pc ? fonctionAt(pc, r.p) : undefined;
@@ -1652,8 +1652,6 @@ App.circo = (() => {
             + stat('IR', live.filter(r => r.e.ir > 0).length, sum('ir') > live.filter(r => r.e.ir > 0).length ? `<span class="muted">${sum('ir')} fois au total</span>` : '')
             + stat('IN', cnt('IN'), nouv(evtCount('Devenu inactif'), 'nouveau(x)'));
         })()}
-      </div>
-      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin-bottom:14px">
         ${stat('De nouveau actifs', evtCount('De nouveau actif'))}${departs.length ? stat('Départs (non comptés)', departs.length, [['Déménagement', 'déménagement(s)'], ['Décédé(e)', 'décès']].map(([k, l]) => { const n2 = departs.filter(r => r.e.evt === k).length; return n2 ? `${n2} ${l}` : ''; }).filter(Boolean).join('<br>')) : ''}${stat('Emménagements', evtCount('Emménagement'))}${stat('Nouveaux dans la liste', evtCount('Nouveau dans la liste'))}${stat('À signaler', rows.filter(r => sigOf(r)).length, '<span style="background:#ffe866;padding:0 4px;border-radius:3px">lignes surlignées</span>')}
         ${(() => { const pv = live.filter(r => ACTIF(r.e.statut) || r.e.statut === 'PNB'), h = popOf(asm), pr = pv.filter(r => r.e.s21).length || pv.length || n(c.valeurs[asm]?.procl), r = unPour(h, pr);
           return stat('Population', h ? milliers(h) : '—', h ? (r ? `1 proclamateur pour ${milliers(r)} habitants` : '') : '<span class="muted">à saisir dans Territoires S-13</span>'); })()}
