@@ -242,6 +242,8 @@ App.registerSkill({
     const ancienOf = p => anciens.find(a => X.keyOf(a) === X.keyOf(p));
     const warn = (S, p) => p.nom && !X.isMe(p) && !X.isA(S, p) && anciens.length && !ancienOf(p);
     const SS = X.sessions(E), F = X.formateurs(E);
+    // retours négatifs : frères qui ont décliné l'attribution (gardés pour ne pas les reproposer)
+    const REF = E.refus ??= [], refuse = k => REF.some(r => r.key === k);
     const twin = D.ecoles.find(e => e !== E && String(e.annee) === String(E.annee) && (e.sessions || []).some(s => !E.sessions.some(t => t.pub === s.pub)));
     const codeTip = {'A/RC*': 'Formateur A (envoyé par la filiale), sinon le responsable de circonscription', 'RC/An#': 'Responsable de circonscription si la filiale a envoyé un formateur, sinon un ancien', An: 'Un ancien'};
     const orateurVal = p => [(p.nom || '').toUpperCase(), p.prenom].filter(Boolean).join(' ');
@@ -263,7 +265,7 @@ App.registerSkill({
               <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:3px">${X.partsOf(p).map((x, j) => `<span class="pill" style="background:${x === 'Vidéo' ? '#e6f0fb' : x === 'Participation de l’auditoire' ? '#e8f5e9' : '#fdf1e3'};display:inline-flex;gap:4px;align-items:center">${x === 'Vidéo' ? '▶ ' : ''}${x}<button class="btn ghost" data-prm="${j}" style="padding:0 3px;min-height:0;line-height:1" title="Retirer">✕</button></span>`).join('')}
                 <select data-padd style="width:auto;padding:1px 4px;font-size:.8rem"><option value="">+ interview / démo / vidéo / auditoire</option><option>Interview</option><option>Démonstration</option><option>Vidéo</option><option>Participation de l’auditoire</option></select></div></td>
             <td style="text-align:right;white-space:nowrap">${p.duree} min</td><td title="${api.esc(codeTip[p.code] || '')}"><span class="pill">${api.esc(p.code)}</span></td>
-            <td><input type="text" data-o list="ePers" value="${api.esc(orateurVal(p))}" placeholder="${p.code === 'An' ? 'Ancien : NOM Prénom' : 'NOM Prénom'}" style="min-width:170px${warn(S, p) ? ';border-color:#c0392b' : ''}">${warn(S, p) ? '<div class="small" style="color:#c0392b">⚠ pas ancien dans l’annuaire</div>' : p.asm ? `<div class="small muted">${api.esc(p.asm)}</div>` : ''}</td></tr>`).join('')}
+            <td><input type="text" data-o list="ePers" value="${api.esc(orateurVal(p))}" placeholder="${p.code === 'An' ? 'Ancien : NOM Prénom' : 'NOM Prénom'}" style="min-width:170px${warn(S, p) || (p.nom && refuse(X.keyOf(p))) ? ';border-color:#c0392b' : ''}">${p.nom && refuse(X.keyOf(p)) ? '<div class="small" style="color:#c0392b">⚠ a décliné cette école</div>' : warn(S, p) ? '<div class="small" style="color:#c0392b">⚠ pas ancien dans l’annuaire</div>' : !p.nom && REF.some(r => (r.parts || []).some(x => x.s === S.id && x.i === i)) ? '<div class="small" style="color:#b35c00">à réattribuer (désistement)</div>' : p.asm ? `<div class="small muted">${api.esc(p.asm)}</div>` : ''}</td></tr>`).join('')}
         </tbody></table></div></div>`;
     };
     el.innerHTML = `${head}
@@ -300,10 +302,57 @@ App.registerSkill({
           ${F.map((f, i) => `<tr data-f="${i}" style="${E.retours[f.key] ? 'background:#eef8ef;box-shadow:inset 4px 0 0 #2e9e44' : 'background:#fff6e8;box-shadow:inset 4px 0 0 #e08a00'}"><td><strong>${api.esc(X.nomOf(f))}</strong><div class="small muted">${api.esc(f.asm || '')}</div></td>
             <td class="small">${f.parts.map(({S, p}) => `${S.pub === 'anciens' ? 'Anc.' : 'Ass.'} ${X.hFmt(p.heure)} · ${api.esc(p.titre)} (${p.duree} min)${X.partsOf(p).length ? ` · <span style="color:#b35c00">${api.esc(X.partsTxt(p))}</span>` : ''}`).join('<br>')}</td>
             <td>${X.repetMin(E, f) ? `<input type="text" data-rep value="${api.esc(E.repet[f.key] || '')}" placeholder="ex. 19h10" style="width:90px"><div class="small muted">${X.repetMin(E, f)} min</div>` : '<span class="small muted">pas de répétition</span>'}</td>
-            <td><label class="row small" style="white-space:nowrap;cursor:pointer"><input type="checkbox" data-ret ${E.retours[f.key] ? 'checked' : ''}> ${E.retours[f.key]
-              ? '<span class="pill" style="background:#d6f0da;color:#1e6b2c;font-weight:600">✔ Accepte</span>' : '<span class="pill" style="background:#ffe3b8;color:#8a4b00;font-weight:600">⏳ En attente</span>'}</label></td>
+            <td><select data-ret style="width:auto;font-weight:600;${E.retours[f.key] ? 'background:#d6f0da;color:#1e6b2c' : 'background:#ffe3b8;color:#8a4b00'}"><option value="">⏳ En attente</option><option value="ok" ${E.retours[f.key] ? 'selected' : ''}>✔ Accepte</option><option value="non">✖ Décline…</option></select></td>
             <td><button class="btn" data-pdf>Lettre PDF</button></td></tr>`).join('')}</tbody></table></div>
-          <div class="row small" style="gap:8px"><span class="pill" style="background:#d6f0da;color:#1e6b2c;font-weight:600">✔ ${((n) => `${n} ${n > 1 ? 'ont' : 'a'} accepté`)(F.filter(f => E.retours[f.key]).length)}</span>${F.some(f => !E.retours[f.key]) ? `<span class="pill" style="background:#ffe3b8;color:#8a4b00;font-weight:600">⏳ ${F.filter(f => !E.retours[f.key]).length} en attente</span>` : '<span class="small" style="color:#1e6b2c">Tous les formateurs ont répondu.</span>'}</div>` : '<p class="small muted" style="margin:0">Les formateurs apparaissent ici dès qu’ils sont attribués dans les programmes (sauf vous et le formateur A).</p>'}</div>`;
+          <div class="row small" style="gap:8px"><span class="pill" style="background:#d6f0da;color:#1e6b2c;font-weight:600">✔ ${((n) => `${n} ${n > 1 ? 'ont' : 'a'} accepté`)(F.filter(f => E.retours[f.key]).length)}</span>${F.some(f => !E.retours[f.key]) ? `<span class="pill" style="background:#ffe3b8;color:#8a4b00;font-weight:600">⏳ ${F.filter(f => !E.retours[f.key]).length} en attente</span>` : '<span class="small" style="color:#1e6b2c">Tous les formateurs ont répondu.</span>'}${REF.length ? `<span class="pill" style="background:#fbe1e1;color:#9b1c1c;font-weight:600">✖ ${REF.length} désistement${REF.length > 1 ? 's' : ''}</span>` : ''}</div>
+          ${REF.length ? `<div class="stack" style="margin-top:6px"><strong class="small">Désistements</strong><div class="table-wrap"><table class="list"><thead><tr><th>Frère</th><th>Sujets</th><th>Motif</th><th>Le</th><th>Aujourd’hui</th><th></th></tr></thead><tbody>
+            ${REF.map((r, j) => { const now = [...new Set((r.parts || []).map(x => { const S = E.sessions.find(t => t.id === x.s), q = S && S.parts[x.i]; return q ? (q.nom ? X.nomOf(q) : '') : null; }).filter(v => v !== null))];
+              return `<tr data-r="${j}" style="background:#fdf2f2"><td><strong>${api.esc(X.nomOf(r))}</strong><div class="small muted">${api.esc(r.asm || '')}</div></td><td class="small">${(r.sujets || []).map(api.esc).join('<br>')}</td><td class="small">${api.esc(r.motif || '')}</td><td class="small">${r.date ? new Date(r.date + 'T12:00').toLocaleDateString('fr-FR') : ''}</td>
+                <td class="small">${now.length && now.every(Boolean) ? `remplacé par <strong>${now.map(api.esc).join(', ')}</strong>` : '<span style="color:#c0392b;font-weight:600">à remplacer</span>' + (now.some(Boolean) ? ` (en partie : ${now.filter(Boolean).map(api.esc).join(', ')})` : '')}</td>
+                <td>${now.length && now.every(Boolean) ? '' : '<button class="btn" data-rrep>Remplacer…</button>'} <button class="btn ghost" data-rdel title="Oublier ce désistement">✕</button></td></tr>`; }).join('')}</tbody></table></div></div>` : ''}` : '<p class="small muted" style="margin:0">Les formateurs apparaissent ici dès qu’ils sont attribués dans les programmes (sauf vous et le formateur A).</p>'}</div>`;
+
+    // ---- Retours négatifs : le frère décline, ses sujets passent à un remplaçant (ou restent à réattribuer) ----
+    const dejaFormateur = key => D.ecoles.filter(e => e !== E && X.formateurs(e).some(x => x.key === key)).map(e => e.annee).filter(Boolean).sort();
+    const candidats = asm => { const pris = new Set(X.formateurs(E).map(x => x.key));
+      return anciens.filter(a => !pris.has(X.keyOf(a)) && !refuse(X.keyOf(a)) && !(me && X.keyOf(a) === X.keyOf(me)))
+        .map(a => ({a, ans: dejaFormateur(X.keyOf(a))}))
+        .sort((x, y) => x.ans.length - y.ans.length || ((y.a.assemblee || '') === asm) - ((x.a.assemblee || '') === asm) || `${x.a.nom} ${x.a.prenom}`.localeCompare(`${y.a.nom} ${y.a.prenom}`, 'fr')); };
+    const choixHtml = asm => `<label class="field"><span>Remplaçant</span><select id="dRem"><option value="">— plus tard : laisser ces sujets sans formateur —</option>${candidats(asm).map(({a, ans}, i) => `<option value="${i}">${api.esc((a.nom || '').toUpperCase() + ' ' + (a.prenom || ''))} · ${api.esc(a.assemblee || '')}${ans.length ? ` · formateur en ${ans.join(', ')}` : ' · jamais formateur'}</option>`).join('')}</select></label>
+      <p class="small muted" style="margin:0">Proposés en premier : les anciens qui n’ont pas encore été formateurs, puis ceux de la même assemblée. Les frères déjà formateurs de cette école et ceux qui ont décliné ne sont pas proposés.</p>`;
+    const attribuer = async (cibles, oldKey, a) => {
+      const slot = oldKey ? E.repet[oldKey] : '';
+      for (const {S, p} of cibles) Object.assign(p, a ? {nom: (a.nom || '').toUpperCase(), prenom: a.prenom || '', asm: a.assemblee || ''} : {nom: '', prenom: '', asm: ''});
+      if (oldKey) { delete E.repet[oldKey]; delete E.retours[oldKey]; }
+      if (!a) return;
+      const nk = X.keyOf({nom: (a.nom || '').toUpperCase(), prenom: a.prenom || ''}); if (slot && !E.repet[nk]) E.repet[nk] = slot;
+      save(); draw();
+      const nf = X.formateurs(E).find(x => x.key === nk);
+      if (nf && await api.confirm('Lettre d’attribution', `${X.nomOf(nf)} reprend ${cibles.length > 1 ? 'ces sujets' : 'ce sujet'}${slot ? ` et le créneau de répétition (${slot})` : ''}. Télécharger sa lettre d’attribution maintenant ?`, 'Télécharger'))
+        try { api.download(X.lettreNom(E, nf), new Blob([await X.lettreBytes(E, nf)], {type: 'application/pdf'})); } catch (err) { console.error(err); api.toast('Erreur PDF : ' + err.message, 'error'); }
+    };
+    async function desister(f) {
+      const titres = [...new Set(f.parts.map(({p}) => p.titre))];
+      const r = await api.modal({title: `${X.nomOf(f)} décline l’attribution`, body: `<div class="stack">
+        <div class="small">${titres.map(t => '• ' + api.esc(t)).join('<br>')}</div>
+        <label class="field"><span>Motif (facultatif)</span><input type="text" id="dMot" placeholder="ex. indisponible à cette date, santé…"></label>
+        ${choixHtml(f.asm || '')}</div>`,
+        actions: [{label: 'Annuler', value: null}, {label: 'Enregistrer le désistement', kind: 'primary', onClick: b => ({motif: api.$('#dMot', b).value.trim(), rem: api.$('#dRem', b).value})}]});
+      if (!r) return false;
+      const cand = r.rem === '' ? null : candidats(f.asm || '')[+r.rem].a;
+      REF.push({key: f.key, nom: f.nom, prenom: f.prenom, asm: f.asm || '', motif: r.motif, date: new Date().toISOString().slice(0, 10), sujets: titres,
+        parts: f.parts.map(({S, p}) => ({s: S.id, i: S.parts.indexOf(p)}))});
+      await attribuer(f.parts, f.key, cand);
+      if (!cand) { save(); draw(); api.toast(`Désistement enregistré : ${titres.length > 1 ? 'les sujets restent' : 'le sujet reste'} à réattribuer.`); }
+      return true;
+    }
+    async function remplacer(r) {
+      const cibles = (r.parts || []).map(x => { const S = E.sessions.find(t => t.id === x.s); return S && S.parts[x.i] ? {S, p: S.parts[x.i]} : null; }).filter(c => c && !c.p.nom);
+      if (!cibles.length) return api.toast('Ces sujets ont déjà un formateur.');
+      const v = await api.modal({title: `Remplacer ${X.nomOf(r)}`, body: `<div class="stack"><div class="small">${[...new Set(cibles.map(c => c.p.titre))].map(t => '• ' + api.esc(t)).join('<br>')}</div>${choixHtml(r.asm || '')}</div>`,
+        actions: [{label: 'Annuler', value: null}, {label: 'Attribuer', kind: 'primary', onClick: b => api.$('#dRem', b).value}]});
+      if (!v) return;
+      await attribuer(cibles, null, candidats(r.asm || '')[+v].a);
+    }
 
     // ---- École et sessions ----
     App.attrib.bind(el, E, api, draw);
@@ -314,7 +363,7 @@ App.registerSkill({
     if (api.$('#eMerge', el)) api.$('#eMerge', el).onclick = () => {
       for (const s2 of twin.sessions || []) if (!E.sessions.some(t => t.pub === s2.pub)) E.sessions.push(s2);
       for (const k of ['salle', 'adresse', 'zoom', 'code', 'repetDate', 'repetDebut']) if (!E[k] && twin[k]) E[k] = twin[k];
-      Object.assign(E.repet, twin.repet || {}, {...E.repet}); Object.assign(E.retours, twin.retours || {}, {...E.retours});
+      Object.assign(E.repet, twin.repet || {}, {...E.repet}); Object.assign(E.retours, twin.retours || {}, {...E.retours}); E.refus = [...(E.refus || []), ...(twin.refus || [])];
       D.ecoles.splice(D.ecoles.indexOf(twin), 1); X.syncCommunes(E); save(); draw(); api.toast(`Écoles regroupées : ${libE(E)}`); };
     api.$('#eSync', el).onclick = () => {
       const all = X.sessions(E), pubs = new Set(D.ecoles.filter(e => String(e.annee || '') === String(E.annee || '')).flatMap(e => (e.sessions || []).map(s => s.pub)));
@@ -370,8 +419,15 @@ App.registerSkill({
     for (const tr of el.querySelectorAll('[data-f]')) {
       const f = F[+tr.dataset.f];
       if (api.$('[data-rep]', tr)) api.$('[data-rep]', tr).onchange = e => { E.repet[f.key] = e.target.value.trim(); save(); };
-      api.$('[data-ret]', tr).onchange = e => { if (e.target.checked) E.retours[f.key] = true; else delete E.retours[f.key]; save(); draw(); };
+      api.$('[data-ret]', tr).onchange = async e => { const v = e.target.value;
+        if (v === 'non') { if (!await desister(f)) draw(); return; }
+        if (v === 'ok') E.retours[f.key] = true; else delete E.retours[f.key]; save(); draw(); };
       api.$('[data-pdf]', tr).onclick = async () => { try { api.download(X.lettreNom(E, f), new Blob([await X.lettreBytes(E, f)], {type: 'application/pdf'})); } catch (err) { console.error(err); api.toast('Erreur PDF : ' + err.message, 'error'); } };
+    }
+    for (const tr of el.querySelectorAll('[data-r]')) {
+      const r = REF[+tr.dataset.r];
+      if (api.$('[data-rrep]', tr)) api.$('[data-rrep]', tr).onclick = () => remplacer(r);
+      api.$('[data-rdel]', tr).onclick = async () => { if (!await api.confirm('Oublier le désistement', `Retirer ${X.nomOf(r)} de la liste des désistements ? Il pourra de nouveau être proposé.`, 'Retirer')) return; REF.splice(REF.indexOf(r), 1); save(); draw(); };
     }
     api.$('#ePres', el).onchange = e => { E.presentation = e.target.value; save(); };
     api.$('#eEdit', el).onclick = () => X.editLettre(E, draw);
