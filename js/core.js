@@ -5,7 +5,7 @@
 'use strict';
 
 const App = (() => {
-  const VERSION = '0.53.8';
+  const VERSION = '0.54.0';
   const ITERATIONS = 600000;
   const enc = new TextEncoder();
   const dec = new TextDecoder();
@@ -312,7 +312,7 @@ const App = (() => {
     const link = s => `<a class="nav ${s.id === current ? 'active' : ''} ${s.status !== 'actif' ? 'soon' : ''}" href="#/${s.id}">
         <span class="ico">${s.icon || '•'}</span>${esc(s.name)}${s.status !== 'actif' ? '<span class="tag">bientôt</span>' : ''}</a>`;
     const socle = skills.filter(s => s.group === 'socle' && !s.hidden);
-    const metier = skills.filter(s => s.group !== 'socle' && (s.status !== 'actif' || isEnabled(s)));
+    const metier = skills.filter(s => s.group !== 'socle' && !s.dans && (s.status !== 'actif' || isEnabled(s)));
     nav.innerHTML = `<div class="brand"><img src="icon.svg" alt="">Mon Bureau</div>${App.circoArchive ? App.circoArchive.navSelect() : ''}
       ${socle.filter(s => s.position !== 'bas').map(link).join('')}
       <div class="group">Skills</div>${metier.map(link).join('') || '<span class="small muted" style="padding:4px 10px">Aucun skill actif</span>'}
@@ -445,7 +445,7 @@ const App = (() => {
     await kv('readwrite', s => { s.clear(); for (const [k, v] of Object.entries(records)) s.put(v, k); });
   }
 
-  return {VERSION, start, registerSkill, api, kvGet, kvSet, kvClear, replaceAll, deriveKey, open, unb64, on, getBoxes, adoptRemote, docKeys, docBox, putDocBox, delDocBox, docBoxes,
+  return {VERSION, start, registerSkill, skill: id => skills.find(s => s.id === id), api, kvGet, kvSet, kvClear, replaceAll, deriveKey, open, unb64, on, getBoxes, adoptRemote, docKeys, docBox, putDocBox, delDocBox, docBoxes,
           get meta() { return meta; }, set meta(m) { meta = m; }, renderLock};
 })();
 

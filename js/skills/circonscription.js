@@ -2092,7 +2092,8 @@ App.circo = (() => {
       <div class="tabs" style="margin-bottom:16px"><button data-view="dashboard" class="${active === 'dashboard' ? 'active' : ''}">Tableau de bord</button>
       <button data-view="proclamateurs" class="${active === 'proclamateurs' ? 'active' : ''}">Proclamateurs</button>
       <button data-view="comptabilite" class="${active === 'comptabilite' ? 'active' : ''}">Comptabilité</button>
-      <button data-view="baptemes" class="${active === 'baptemes' ? 'active' : ''}">Baptêmes</button></div>`;
+      <button data-view="baptemes" class="${active === 'baptemes' ? 'active' : ''}">Baptêmes</button>
+      <button data-view="territoires" class="${active === 'territoires' ? 'active' : ''}">Territoires S-13</button></div>`;
   }
   function bindHeader(el) {
     api.$$('[data-view]', el).forEach(b => b.addEventListener('click', () => api.navigate(b.dataset.view === 'dashboard' ? '#/circonscription' : '#/circonscription/' + b.dataset.view)));
@@ -2100,6 +2101,12 @@ App.circo = (() => {
 
   function mount(el, _api, rest) {
     if (rest[0] === 'assemblee' && rest[1]) return assembleeView(el, decodeURIComponent(rest.slice(1).join('/')));
+    if (rest[0] === 'territoires') {   // le skill Territoires S-13 s'affiche dans cet onglet
+      el.innerHTML = `${header('territoires')}<style>.dans-circo>.page-head h1{font-size:1.3rem}</style><div class="dans-circo"></div>`; bindHeader(el);
+      const T = App.skill('territoires'), box = api.$('.dans-circo', el);
+      try { T.mount(box, api, rest.slice(1)); } catch (e) { console.error(e); box.innerHTML = `<div class="notice danger">Erreur dans Territoires S-13 : ${api.esc(e.message)}</div>`; }
+      return;
+    }
     if (rest[0] === 'baptemes') { App.circo.bstate ??= {}; return baptemesView(el, App.circo.bstate); }
     if (rest[0] === 'comptabilite') { App.circo.cstate ??= {}; return comptaView(el, App.circo.cstate); }
     if (rest[0] === 'proclamateurs') { App.circo.pstate ??= {}; if (rest[1]) App.circo.pstate.asm = decodeURIComponent(rest[1]); return proclamateursView(el, App.circo.pstate); }

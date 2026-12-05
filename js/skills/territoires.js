@@ -197,9 +197,11 @@ App.terr = (() => {
 /* Territoires S-13 : analyse automatique des relevés d'attribution de territoire (procédure de Pierre, voir js/s13.js).
    Le PDF importé est gardé chiffré (documents de l'assemblée, type « s13 ») ; les résultats sont dans modules.territoires. */
 App.registerSkill({
-  id: 'territoires', name: 'Territoires S-13', icon: '🗺️', group: 'metier', order: 13, version: '1.0',
+  id: 'territoires', name: 'Territoires S-13', icon: '🗺️', group: 'metier', order: 13, version: '1.0', dans: 'circonscription',   // onglet de Circonscription
   description: 'Analyse automatique des formulaires S-13 : ancienneté des territoires en 6 catégories.',
   mount(el, api) {
+    // ouvert seul (ancien lien #/territoires) : on passe par l'onglet de Circonscription
+    if (!el.closest('.dans-circo')) { api.navigate('#/circonscription/territoires'); return; }
     const S13 = App.s13, CATS = S13.CATS;
     const store = () => api.moduleData('territoires', {analyses: {}});
     const circ = () => api.moduleData('circonscription', {cycles: [], assemblees: [], fiches: {}});
