@@ -367,7 +367,21 @@ App.circo = (() => {
     return doc.save();
   }
 
+  // Territoires et Non parcourus du dernier cycle : repris de la dernière étude S-13 de chaque assemblée
+  // (Non parcourus = territoires non parcourus depuis plus de 12 mois ou sans date, ⚫)
+  function etudeS13(a) { const A = api.data.modules.territoires?.analyses || {}, K = App.terr?.K || ckey, k = Object.keys(A).find(x => K(x) === K(a)); return k ? (A[k] || [])[0] || null : null; }
+  function syncS13() {
+    const c = sortedCycles().at(-1); if (!c) return 0; let n2 = 0; c.valeurs ??= {}; c.s13 ??= {};
+    for (const a of store().assemblees.filter(x => !isGroup(x))) {
+      const r = etudeS13(a); if (!r || !(r.total >= 0)) continue;
+      const v = c.valeurs[a] ??= {}, np = r.counts?.p12 ?? null;
+      if (n(v.terr) !== r.total || (np !== null && n(v.nonparc) !== np)) { v.terr = r.total; if (np !== null) v.nonparc = np; n2++; }
+      c.s13[a] = r.date || '';
+    }
+    if (n2) api.save(); return n2;
+  }
   function dashboard(el, state) {
+    try { syncS13(); } catch (e) { console.warn(e); }
     const S = store(), cycles = sortedCycles();
     syncNvpro(cycles); syncFonctions();
     if (!cycles.length) {
@@ -385,7 +399,7 @@ App.circo = (() => {
     // tableau : baptêmes repris de l'onglet Baptêmes quand le cycle n'en a pas (hors saisie)
     const cT = state.edit ? c : withBapt(c), pT = state.edit || !prev ? prev : withBapt(prev), totT = state.edit ? tot : totals(cT);
     const terr = state.group === 'Territoires', prOf = a => { const pc = proclCount(c, a); return pc.liste ? pc.n : n(c.valeurs[a]?.procl); };   // comme l'onglet Proclamateurs et Territoires S-13 : S-21 validées, sinon la liste, sinon le classeur
-    const s13 = a => { const A = api.data.modules.territoires?.analyses || {}, K = App.terr?.K || ckey, k = Object.keys(A).find(x => K(x) === K(a)); return k ? (A[k] || [])[0] : null; };
+
     const popTd = a => { const h = popOf(a), r = unPour(h, prOf(a)); return `<td style="text-align:right;white-space:nowrap">${h ? milliers(h) : '<span class="muted">—</span>'}</td><td style="text-align:right;white-space:nowrap">${r ? `1 pour <strong>${milliers(r)}</strong>` : '<span class="muted">—</span>'}</td>`; };
     const delta = (v, p) => {
       if (v === null || p === null || p === undefined || v === p) return '';
@@ -394,8 +408,8 @@ App.circo = (() => {
     const cell = (a, i) => {
       const v = n(cT.valeurs[a]?.[i.k]), p = pT ? n(pT.valeurs[a]?.[i.k]) : null;
       if (state.edit) return `<td><input type="number" min="0" step="1" data-a="${api.esc(a)}" data-k="${i.k}" value="${v ?? ''}" style="width:72px;padding:4px 6px"></td>`;
-      const r13 = i.k === 'terr' && !isGroup(a) ? s13(a) : null;   // nombre de territoires du dernier S-13 analysé, s'il diffère du classeur
-      return `<td style="text-align:right;white-space:nowrap">${fmt(v)}${state.compare ? delta(v, p) : ''}${r13 && r13.total !== v ? `<div class="small muted" title="Territoires comptés dans le S-13 analysé le ${api.esc(r13.date || '')} (onglet Territoires S-13) ; le chiffre au-dessus vient du classeur d’analyse">S-13 : ${r13.total}</div>` : ''}</td>`;
+      const d13 = (i.k === 'terr' || i.k === 'nonparc') && c.s13?.[a] !== undefined ? c.s13[a] : null;
+      return `<td style="text-align:right;white-space:nowrap"${d13 !== null ? ` title="Repris du S-13 étudié${d13 ? ' le ' + api.esc(new Date(d13 + 'T12:00').toLocaleDateString('fr-FR')) : ''} (onglet Territoires S-13)"` : ''}>${fmt(v)}${d13 !== null ? ' <span class="small muted">S-13</span>' : ''}${state.compare ? delta(v, p) : ''}</td>`;
     };
     el.innerHTML = `${header('dashboard')}<div class="page-head"><div><p style="margin:0" class="muted">${api.esc(c.libelle || 'Cycle ' + c.code)}</p></div>
       <div class="row"><select id="cCycle" style="width:auto">${cycles.map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>Cycle ${x.code}</option>`).join('')}</select>
@@ -2141,7 +2155,7 @@ App.circo = (() => {
     for (const c of sortedCycles().reverse()) { const pc = proclCount(c, k); if (pc.liste) return {...pc, cycle: c.code}; }
     return null;
   }
-  return {mount, IND, importFlow, parseCell, noteListChanges, setFonctions, dernierCycle, proclEtude};
+  return {mount, syncS13, IND, importFlow, parseCell, noteListChanges, setFonctions, dernierCycle, proclEtude};
 })();
 
 App.registerSkill({

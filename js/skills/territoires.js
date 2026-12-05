@@ -317,7 +317,7 @@ App.registerSkill({
       const old = api.docs.list({asm, kind: 's13'}), docId = await api.docs.add(file, {asm, kind: 's13'});
       for (const d of old) await api.docs.remove(d.id);
       const A = store().analyses; (A[asm] ??= []).unshift({id: api.uid(), docId, docName: file.name, imported: new Date().toISOString(), ...res});
-      A[asm] = A[asm].slice(0, 6); api.save();
+      A[asm] = A[asm].slice(0, 6); api.save(); try { App.circo?.syncS13?.(); } catch (e) { console.warn(e); }
       state = {asm, filter: null, q: ''}; view();
       api.toast(`${res.pages} pages · ${res.total} territoires analysés`);
     }
@@ -368,7 +368,7 @@ App.registerSkill({
       const entry = {id: api.uid(), format: 'manuel', partiel: res.partiel, docName: 'Résultat saisi à la main', imported: new Date().toISOString(), pages: 0, total: res.total, counts: res.counts, list: [], warn: [], date: res.date};
       const A = store().analyses; A[asm] ??= [];
       if (A[asm][0] && A[asm][0].format === 'manuel' && A[asm][0].date === entry.date) A[asm][0] = entry; else A[asm].unshift(entry);
-      A[asm].sort((a, b) => b.date.localeCompare(a.date)); A[asm] = A[asm].slice(0, 6); api.save();
+      A[asm].sort((a, b) => b.date.localeCompare(a.date)); A[asm] = A[asm].slice(0, 6); api.save(); try { App.circo?.syncS13?.(); } catch (e) { console.warn(e); }
       state = {asm, filter: null, q: ''}; view();
       api.toast(`Analyse enregistrée : ${res.total} territoires`);
     }
