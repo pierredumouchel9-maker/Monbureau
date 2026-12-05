@@ -384,7 +384,8 @@ App.circo = (() => {
     const inds = IND.filter(i => i.g === state.group);
     // tableau : baptêmes repris de l'onglet Baptêmes quand le cycle n'en a pas (hors saisie)
     const cT = state.edit ? c : withBapt(c), pT = state.edit || !prev ? prev : withBapt(prev), totT = state.edit ? tot : totals(cT);
-    const terr = state.group === 'Territoires', prOf = a => n(c.valeurs[a]?.procl) || (App.terr?.procl(a)?.n ?? null);
+    const terr = state.group === 'Territoires', prOf = a => { const pc = proclCount(c, a); return pc.liste ? pc.n : n(c.valeurs[a]?.procl); };   // comme l'onglet Proclamateurs et Territoires S-13 : S-21 validées, sinon la liste, sinon le classeur
+    const s13 = a => { const A = api.data.modules.territoires?.analyses || {}, K = App.terr?.K || ckey, k = Object.keys(A).find(x => K(x) === K(a)); return k ? (A[k] || [])[0] : null; };
     const popTd = a => { const h = popOf(a), r = unPour(h, prOf(a)); return `<td style="text-align:right;white-space:nowrap">${h ? milliers(h) : '<span class="muted">—</span>'}</td><td style="text-align:right;white-space:nowrap">${r ? `1 pour <strong>${milliers(r)}</strong>` : '<span class="muted">—</span>'}</td>`; };
     const delta = (v, p) => {
       if (v === null || p === null || p === undefined || v === p) return '';
@@ -393,7 +394,8 @@ App.circo = (() => {
     const cell = (a, i) => {
       const v = n(cT.valeurs[a]?.[i.k]), p = pT ? n(pT.valeurs[a]?.[i.k]) : null;
       if (state.edit) return `<td><input type="number" min="0" step="1" data-a="${api.esc(a)}" data-k="${i.k}" value="${v ?? ''}" style="width:72px;padding:4px 6px"></td>`;
-      return `<td style="text-align:right;white-space:nowrap">${fmt(v)}${state.compare ? delta(v, p) : ''}</td>`;
+      const r13 = i.k === 'terr' && !isGroup(a) ? s13(a) : null;   // nombre de territoires du dernier S-13 analysé, s'il diffère du classeur
+      return `<td style="text-align:right;white-space:nowrap">${fmt(v)}${state.compare ? delta(v, p) : ''}${r13 && r13.total !== v ? `<div class="small muted" title="Territoires comptés dans le S-13 analysé le ${api.esc(r13.date || '')} (onglet Territoires S-13) ; le chiffre au-dessus vient du classeur d’analyse">S-13 : ${r13.total}</div>` : ''}</td>`;
     };
     el.innerHTML = `${header('dashboard')}<div class="page-head"><div><p style="margin:0" class="muted">${api.esc(c.libelle || 'Cycle ' + c.code)}</p></div>
       <div class="row"><select id="cCycle" style="width:auto">${cycles.map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>Cycle ${x.code}</option>`).join('')}</select>
