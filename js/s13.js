@@ -8,12 +8,13 @@ App.s13 = (() => {
     {k: 'm1', l: 'moins de 1 mois', e: '🔵', c: '#2f6fd6'}, {k: 'm3', l: '1 à 3 mois', e: '🟢', c: '#2e9d57'},
     {k: 'm6', l: '3 à 6 mois', e: '🟡', c: '#e0b400'}, {k: 'm9', l: '6 à 9 mois', e: '🟠', c: '#e8781f'},
     {k: 'm12', l: '9 à 12 mois', e: '🔴', c: '#d43131'}, {k: 'p12', l: 'plus de 12 mois', e: '⚫', c: '#333333'}];
-  const DATE = /\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})\b|\b(\d{4})-(\d{2})-(\d{2})\b/g;
+  // jj/mm/aaaa, jj.mm.aa… ou aaaa/mm/jj, aaaa-mm-jj (S-13 imprimé depuis le site : « 2025/04/30 »)
+  const DATE = /\b(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})\b|\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})\b/g;
   function datesIn(text) {
     const out = []; let m; DATE.lastIndex = 0;
     while ((m = DATE.exec(text))) {
       let d, mo, y;
-      if (m[4]) { y = +m[4]; mo = +m[5]; d = +m[6]; } else { d = +m[1]; mo = +m[2]; y = +m[3]; if (y < 100) y += 2000; }
+      if (m[1]) { y = +m[1]; mo = +m[2]; d = +m[3]; } else { d = +m[4]; mo = +m[5]; y = +m[6]; if (y < 100) y += 2000; }
       if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1990 || y > 2100) continue;
       out.push(new Date(y, mo - 1, d));
     }
