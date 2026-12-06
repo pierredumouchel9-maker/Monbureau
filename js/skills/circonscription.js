@@ -200,7 +200,7 @@ App.circo = (() => {
         if (S.cycles.some(c => c.code === code)) { api.toast('Ce cycle existe déjà', 'error'); return false; }
         return {code, lib: f.lib.value.trim(), copy: f.copy?.checked}; }}]});
     if (!r) return;
-    const c = {id: api.uid(), code: r.code, libelle: r.lib, valeurs: {}, notes: {}};
+    const c = {id: api.uid(), code: r.code, libelle: r.lib, valeurs: {}, notes: {}, cree: new Date().toISOString().slice(0, 10)};
     for (const a of S.assemblees) {
       c.valeurs[a] = {};
       if (r.copy && last) for (const k of ['a', 'ass', 'terr']) if (n(last.valeurs[a]?.[k]) !== null) c.valeurs[a][k] = last.valeurs[a][k];
@@ -217,7 +217,9 @@ App.circo = (() => {
       const ids = new Set(partis.map(p => p.id));
       api.data.persons = api.data.persons.filter(p => !ids.has(p.id));
     }
-    S.cycles.push(c); api.save(); api.toast(`Cycle ${c.code} créé${partis.length ? ` · ${partis.length} départ(s) retiré(s)` : ''}`);
+    S.cycles.push(c);
+    const nb = marquerBaptises(c, last);
+    api.save(); api.toast(`Cycle ${c.code} créé${partis.length ? ` · ${partis.length} départ(s) retiré(s)` : ''}${nb ? ` · ${nb} baptisé(s) noté(s) dans l’évolution` : ''}`);
     onDone && onDone(c);
   }
 
@@ -1337,6 +1339,19 @@ App.circo = (() => {
   const SHORT = {'Devenu inactif': 'Nouvelle IN', 'Baptisé': 'Baptême'};
   const EVT_STYLE = {'Nouveau dans la liste': 'ok', 'Emménagement': 'ok', 'De nouveau actif': 'ok', 'Baptisé': 'ok', 'Nouveau PNB': 'ok', 'Devenu inactif': 'warn', 'Déménagement': 'warn', 'Décédé(e)': 'warn'};
   // Évolution déduite du statut au cycle précédent
+  // nouveau cycle : les personnes baptisées depuis le cycle précédent ont « Baptisé » dans Évolution (et ne sont plus PNB)
+  function marquerBaptises(c, last) {
+    reporterBaptemes();
+    const today = new Date().toISOString().slice(0, 10), depuis = last ? (last.cree || cyclePeriode(last)?.[0] || '') : '';
+    let k = 0; const S2 = suivi(c);
+    for (const p of api.data.persons) {
+      if (!p.bapteme || p.bapteme > today || (depuis && p.bapteme <= depuis) || (!depuis && !last)) continue;
+      if (S2[p.id]?.evt || (last && suivi(last)[p.id]?.evt === 'Baptisé')) continue;   // déjà noté au cycle précédent
+      const e = {...entry(c, p)}; delete e.$new; if (e.statut === 'PNB' || e.statut === 'NP') e.statut = ''; e.evt = 'Baptisé';
+      S2[p.id] = e; k++;
+    }
+    return k;
+  }
   function autoEvt(prevSt, st) {
     if (prevSt === undefined) return '';
     if (prevSt === 'IN' && ACTIF(st)) return 'De nouveau actif';
@@ -1932,13 +1947,29 @@ App.circo = (() => {
      L'ancienne valeur est gardée pour être remise si le baptisé est retiré de la liste. */
   function baptAnnuaire(x, a) {
     let p = x.pid && api.data.persons.find(q => q.id === x.pid);
-    if (!p && x.nom) { const c = api.data.persons.filter(q => api.norm(q.nom) === api.norm(x.nom) && api.norm(q.prenom) === api.norm(x.prenom || '') && (!x.asm || !q.assemblee || ckey(q.assemblee) === ckey(x.asm)));
+    if (!p && x.nom) { const N = v => api.norm(v || '').replace(/[\s'’-]+/g, ' ').trim(), A = v => ckey(App.annuaire?.correspondance?.(v) || v || '');
+      const memeAsm = q => !x.asm || !q.assemblee || A(q.assemblee) === A(x.asm);
+      let c = api.data.persons.filter(q => N(q.nom) === N(x.nom) && N(q.prenom) === N(x.prenom) && memeAsm(q));
+      if (!c.length) c = api.data.persons.filter(q => N(q.nom) === N(x.prenom) && N(q.prenom) === N(x.nom) && memeAsm(q));   // nom et prénom inversés
       if (c.length === 1) { p = c[0]; x.pid = p.id; } }
+    if (p && !p.civilite && ['Frère', 'Sœur'].includes(x.sexe)) p.civilite = x.sexe;
     if (!p || !a.date || p.bapteme === a.date) return null;
     if (!x.prev) x.prev = {bapteme: p.bapteme || '', statut: p.statut || ''};
     const avant = p.bapteme; p.bapteme = a.date; if (p.statut === 'PNB') p.statut = '';
     return {p, avant};
   }
+  // baptisés qui n'ont pas (encore) de fiche dans l'annuaire
+  const baptSansFiche = () => (store().baptemes || []).flatMap(a => (a.baptises || []).filter(x => x.nom && !(x.pid && api.data.persons.some(q => q.id === x.pid))).map(x => ({x, a})));
+  function creerFichesBapt(L) {
+    let k = 0;
+    for (const {x, a} of L) {
+      const asm = x.asm ? (App.annuaire?.ensureCongregation?.(x.asm) || x.asm) : '';
+      const p = {id: api.uid(), civilite: ['Frère', 'Sœur'].includes(x.sexe) ? x.sexe : '', nom: (x.nom || '').toUpperCase(), prenom: x.prenom || '', assemblee: asm, bapteme: a.date || '', statut: ''};
+      api.data.persons.push(p); x.pid = p.id; x.prev = {bapteme: '', statut: 'PNB'}; k++;
+    }
+    if (k) api.save(); return k;
+  }
+  function reporterBaptemes() { const res = (store().baptemes || []).flatMap(a => (a.baptises || []).map(x => baptAnnuaire(x, a))); if (res.some(Boolean)) api.save(); return res.filter(Boolean); }
   function baptRetire(x, a) {
     const p = x.pid && api.data.persons.find(q => q.id === x.pid);
     if (!p || !x.prev || p.bapteme !== a.date) return null;
@@ -2023,7 +2054,8 @@ App.circo = (() => {
 
   function baptemesView(el, state) {
     const S = store(), B = S.baptemes ??= [], asms = S.assemblees.filter(a => !isGroup(a));
-    { const res = B.flatMap(a => (a.baptises || []).map(x => baptAnnuaire(x, a))); if (res.some(Boolean)) { api.save(); majToast(res); } }
+    { const res = reporterBaptemes(); if (res.length) majToast(res); }
+    const sansFiche = baptSansFiche();
     const ans = [...new Set(B.map(a => anneeServ(a.date)))].sort((a, b) => b - a), cur = anneeServ(new Date().toISOString().slice(0, 10));
     if (!ans.includes(cur)) ans.unshift(cur);
     ans.sort((a, b) => b - a);
@@ -2041,6 +2073,7 @@ App.circo = (() => {
     const ages = all.map(x => ageOf(x, x.$ac)).filter(v => v !== null && !isNaN(v)), ageTxtShort = v => `${v} ans`;
     const ageSub = ages.length ? `âge moyen ${Math.round(ages.reduce((t, v) => t + v, 0) / ages.length)} ans · de ${Math.min(...ages)} à ${Math.max(...ages)} ans` : '';
     el.innerHTML = `${header('baptemes')}
+      ${sansFiche.length ? `<div class="notice warn small" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>${sansFiche.length} baptisé${sansFiche.length > 1 ? 's n’ont' : ' n’a'} pas de fiche dans l’annuaire, la date de baptême n’y est donc pas reportée : ${sansFiche.slice(0, 4).map(({x}) => api.esc(`${x.prenom || ''} ${x.nom}`.trim())).join(', ')}${sansFiche.length > 4 ? '…' : ''}.</span><button class="btn" id="bFiches">Créer ${sansFiche.length > 1 ? 'les fiches' : 'la fiche'}</button></div>` : ''}
       <div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center">
         <select id="bAn" style="width:auto;font-weight:600">${ans.map(y => `<option value="${y}" ${y === an ? 'selected' : ''}>Année de service ${anLib(y)}</option>`).join('')}</select>
         <button class="btn primary" id="bNew">+ Assemblée de circonscription</button><button class="btn" id="bPdf" title="Bilan des baptêmes de l’année de service affichée">Bilan PDF de l’année</button>
@@ -2074,6 +2107,9 @@ App.circo = (() => {
         ${Object.keys(PA).sort((a, b) => a.localeCompare(b, 'fr')).map(k => { const c = cnt(PA[k]); return `<tr><td><strong>${api.esc(k)}</strong></td><td style="text-align:right">${c.t}</td><td style="text-align:right">${c.f}</td><td style="text-align:right">${c.s}</td>
           <td class="small">${PA[k].map(x => api.esc(`${(x.nom || '').toUpperCase()} ${x.prenom || ''}`.trim() + (ageOf(x, x.$ac) !== null ? ` (${ageTxtShort(ageOf(x, x.$ac))})` : ''))).join(', ')}</td></tr>`; }).join('')}</tbody>
         <tfoot><tr style="font-weight:700"><td>Total</td><td style="text-align:right">${T.t}</td><td style="text-align:right">${T.f}</td><td style="text-align:right">${T.s}</td><td></td></tr></tfoot></table></div></div>` : ''}`;
+    if (api.$('#bFiches', el)) api.$('#bFiches', el).onclick = async () => {
+      if (!await api.confirm('Créer les fiches', `${sansFiche.map(({x, a}) => `${x.prenom || ''} ${x.nom}`.trim() + (x.asm ? ` (${x.asm})` : '')).join(', ')} : fiche créée dans l’annuaire avec la date de baptême, l’assemblée et frère / sœur.`, 'Créer')) return;
+      const k = creerFichesBapt(sansFiche); api.toast(`${k} fiche${k > 1 ? 's' : ''} créée${k > 1 ? 's' : ''} dans l’annuaire`); baptemesView(el, state); };
     bindHeader(el);
     const redraw = () => baptemesView(el, state);
     const edit = async a => {
