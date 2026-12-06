@@ -129,7 +129,12 @@ App.organigramme = (() => {
       // intitulé placé sous un titre « Association » / « Bureau de l'association » : rôle de l'association
       const assocAbove = c => cells.filter(o => o !== c && labelish(o) && o.y < c.y && c.y - o.y < 160 && overlaps(o, c.x, c.x + c.w)).sort((a, b) => b.y - a.y).slice(0, 4).some(o => /association|alctj/.test(N(o.text)));
       const roleOfLabel = L => { if (assocOf(L.text) && assocAbove(L)) return assocOf(L.text); let r = canon(L.text); if (r !== undefined) return r; r = canon(stacked(L)); if (r !== undefined) return r;
-        const rowHead = leftOf(L, L.x).find(labelish); return rowHead ? canon(rowHead.text) : undefined; };
+        // intitulé de ligne : le premier intitulé connu à gauche (« Groupes » … « La Forge » « Val Fleury »)
+        const lefts = leftOf(L, L.x).filter(labelish), near = lefts[0];
+        if (near && canon(near.text) !== undefined) return canon(near.text);
+        const grp = lefts.find(o => canon(o.text) === 'Resp. de groupe'); return grp ? 'Resp. de groupe' : undefined; };   // ligne des groupes : « Groupes · Groupe anglais · La Forge · Val Fleury »
+      // colonne des intitulés de ligne (« Responsables », « Adjoints », « Spécifique anglais »…) : la plus à gauche
+      const xRow = Math.min(...cells.filter(labelish).map(o => o.x));
 
       for (const c of cells) for (const nm of c.names) {
         const len = c.text.length || 1, nx = c.x + c.w * nm.start / len, nx1 = c.x + c.w * nm.end / len;
@@ -148,6 +153,11 @@ App.organigramme = (() => {
         } else {
           // à gauche sur la même ligne (tableaux)
           const L = leftOf(c, nx).find(o => !isTag(o) && !o.names.length);
+          // ligne sans intitulé : elle prolonge la ligne intitulée au-dessus (« Spécifique anglais » sur plusieurs lignes : ignorée)
+          if (!L) { const rl = cells.filter(o => labelish(o) && o.x <= xRow + 5 && o.x + o.w < nx && o.y <= c.y + 1).sort((a, b) => b.y - a.y)[0];
+            // seulement pour un tableau : la ligne intitulée porte aussi un nom dans cette colonne, et rien que des noms entre les deux
+            if (rl && canon(rl.text) === null && c.y - rl.y <= c.h * 6 && cells.some(o => o.names.length && sameLine(o, rl) && overlaps(o, c.x, c.x + c.w))
+              && !cells.some(o => !o.names.length && o.y > rl.y + 1 && o.y < c.y - 1 && overlaps(o, c.x, c.x + c.w))) continue; }
           let useLeft = false;
           if (L && !/:\s*$/.test(L.text)) {
             const g = genericTag(L.text);
