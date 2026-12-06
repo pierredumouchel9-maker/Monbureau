@@ -93,7 +93,9 @@ App.s13 = (() => {
     const counts = Object.fromEntries(CATS.map(c => [c.k, list.filter(t => t.cat === c.k).length]));
     const perPage = {}; for (const t of list) perPage[t.page] = (perPage[t.page] || 0) + 1;
     if (format === 'tableau') for (const [p, n] of Object.entries(perPage)) if (n > 20) warn.push(`Page ${p} : ${n} lignes lues (20 au maximum par page) — à vérifier`);
-    return {format, pages: pages.length, total: list.length, counts, list, warn, date: iso(t0)};
+    // date d'impression du formulaire (« S-13 Imprimé 2026/06/02 ») : sert de date d'analyse
+    let imprime = ''; for (const cells of pages) { for (const c of cells) { if (/imprim/i.test(c.text)) { const d = datesIn(c.text)[0] || datesIn(cells.filter(x => x !== c && sameLine(x, c) && x.x > c.x).map(x => x.text).join(' '))[0]; if (d) { imprime = iso(d); break; } } } if (imprime) break; }
+    return {format, pages: pages.length, total: list.length, counts, list, warn, date: iso(t0), imprime};
   }
   const recount = (list, today) => { const t0 = new Date(today); for (const t of list) t.cat = categorize(t.last ? new Date(t.last + 'T00:00') : null, t0); return Object.fromEntries(CATS.map(c => [c.k, list.filter(t => t.cat === c.k).length])); };
   return {analyse, recount, categorize, CATS, datesIn};

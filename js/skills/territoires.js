@@ -311,13 +311,15 @@ App.registerSkill({
       if (!/\.pdf$/i.test(file.name)) return api.toast('Choisissez le S-13 au format PDF.', 'error');
       api.toast('Analyse du S-13 en cours…');
       let res;
-      try { res = S13.analyse(await App.files.readLayout(file), today()); }
+      try { const lay = await App.files.readLayout(file); res = S13.analyse(lay, today());
+        // le S-13 porte sa date d'impression : l'âge des territoires est calculé à cette date (formulaire d'un cycle passé)
+        if (res.imprime && res.imprime < S13Iso(today())) res = S13.analyse(lay, new Date(res.imprime + 'T00:00')); }
       catch (e) { return api.toast('Lecture impossible : ' + e.message, 'error'); }
       if (!res.total) return api.toast('Aucun territoire reconnu : le PDF est peut-être scanné (image). Envoyez-le pour adapter la lecture.', 'error');
       const old = api.docs.list({asm, kind: 's13'}), docId = await api.docs.add(file, {asm, kind: 's13'});
       for (const d of old) await api.docs.remove(d.id);
       const A = store().analyses; (A[asm] ??= []).unshift({id: api.uid(), docId, docName: file.name, imported: new Date().toISOString(), ...res});
-      A[asm] = A[asm].slice(0, 6); api.save(); try { App.circo?.syncS13?.(); } catch (e) { console.warn(e); }
+      A[asm].sort((x, y) => String(y.date || '').localeCompare(String(x.date || ''))); A[asm] = A[asm].slice(0, 8); api.save(); try { App.circo?.syncS13?.(); } catch (e) { console.warn(e); }
       state = {asm, filter: null, q: ''}; view();
       api.toast(`${res.pages} pages · ${res.total} territoires analysés`);
     }
@@ -368,7 +370,7 @@ App.registerSkill({
       const entry = {id: api.uid(), format: 'manuel', partiel: res.partiel, docName: 'Résultat saisi à la main', imported: new Date().toISOString(), pages: 0, total: res.total, counts: res.counts, list: [], warn: [], date: res.date};
       const A = store().analyses; A[asm] ??= [];
       if (A[asm][0] && A[asm][0].format === 'manuel' && A[asm][0].date === entry.date) A[asm][0] = entry; else A[asm].unshift(entry);
-      A[asm].sort((a, b) => b.date.localeCompare(a.date)); A[asm] = A[asm].slice(0, 6); api.save(); try { App.circo?.syncS13?.(); } catch (e) { console.warn(e); }
+      A[asm].sort((a, b) => b.date.localeCompare(a.date)); A[asm] = A[asm].slice(0, 8); api.save(); try { App.circo?.syncS13?.(); } catch (e) { console.warn(e); }
       state = {asm, filter: null, q: ''}; view();
       api.toast(`Analyse enregistrée : ${res.total} territoires`);
     }
@@ -376,7 +378,7 @@ App.registerSkill({
     function view() {
       const asm = state.asm, H = store().analyses[asm] || [], r = H[0];
       if (!r) return home();
-      const prev = H[1], cyc = lastCycle(), sum = r.partiel ? r.total : Object.values(r.counts).reduce((a, b) => a + b, 0);
+      const prev = H[1], cyc = App.circo?.cycleDe?.(r.date) || lastCycle(), sum = r.partiel ? r.total : Object.values(r.counts).reduce((a, b) => a + b, 0);
       const rows = r.list.filter(t => (!state.filter || t.cat === state.filter) && (!state.q || api.norm(t.id).includes(api.norm(state.q))));
       el.innerHTML = `<div class="page-head"><div><h1>🗺️ ${api.esc(asm)}</h1><p>Analyse du S-13 au <strong>${fr(r.date)}</strong> · ${r.format === 'manuel' ? 'résultat saisi à la main' : api.esc(r.docName) + ' · ' +  `présentation ${r.format === 'colonnes' ? 'S-13-Z (territoires en colonnes)' : 'en tableau (un territoire par ligne)'}`}</p></div>
         <div class="row"><button class="btn" id="tBack">← Toutes les assemblées</button><button class="btn" id="tNew">Importer un nouveau S-13</button><button class="btn" id="tMan">${r.format === 'manuel' ? '✍️ Modifier le résultat' : '✍️ Saisir le résultat'}</button></div></div>
@@ -393,6 +395,7 @@ App.registerSkill({
           <div class="row" style="margin-top:12px;flex-wrap:wrap">
             ${cyc ? `<button class="btn primary" id="tReport">Reporter dans le cycle ${api.esc(cyc.code)} (Territoires ${r.total} · Non parcourus depuis 1 an ${r.counts.p12})</button>` : ''}
             <button class="btn" id="tPdf">PDF de l’analyse</button>${r.docId ? '<button class="btn" id="tOpen">Ouvrir le S-13</button>' : ''}
+            ${r.list.length ? `<label class="row small" style="gap:6px;margin-left:auto" title="L’âge des territoires est calculé à cette date (date d’impression du S-13 par défaut)">Analyse au <input type="date" id="tDate" value="${api.esc(r.date || '')}" max="${S13Iso(today())}" style="width:auto"></label>` : ''}
             ${r.list.length && r.date !== S13Iso(today()) ? `<button class="btn" id="tToday">Recalculer à la date du jour</button>` : ''}
             <button class="btn" id="tDel" title="Supprimer cette analyse">Supprimer l’analyse</button></div>
         </div>
@@ -410,14 +413,16 @@ App.registerSkill({
       const q = api.$('#tQ', el); if (q) q.oninput = () => { state.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { view(); const n = api.$('#tQ', el); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300); };
       for (const inp of api.$$('[data-fix]', el)) inp.onchange = () => { const t = r.list.find(x => x.id === inp.dataset.fix); if (!t) return; t.last = inp.value; t.fixed = true; r.counts = S13.recount(r.list, new Date(r.date + 'T00:00')); api.save(); view(); };
       if (api.$('#tReport', el)) api.$('#tReport', el).onclick = () => {
-        const c = lastCycle(); if (!c) return; const key = (circ().assemblees || []).find(a => ckey(a) === ckey(asm)) || asm;
-        c.valeurs[key] ??= {}; c.valeurs[key].terr = r.total; c.valeurs[key].nonparc = r.counts.p12; api.save();
+        const c = App.circo?.cycleDe?.(r.date) || lastCycle(); if (!c) return; const key = (circ().assemblees || []).find(a => ckey(a) === ckey(asm)) || asm;
+        c.valeurs[key] ??= {}; c.valeurs[key].terr = r.total; c.valeurs[key].nonparc = r.counts.p12; api.save(); try { App.circo?.syncS13?.(); } catch (e) { console.warn(e); }
         api.toast(`Cycle ${c.code} – ${key} : ${r.total} territoires, ${r.counts.p12} non parcourus depuis 1 an`);
       };
       api.$('#tPdf', el).onclick = async () => { try { api.download(`S-13 ${asm} ${r.date}.pdf`, await pdf(asm, r)); } catch (e) { api.toast('PDF impossible : ' + e.message, 'error'); } };
       api.$('#tMan', el).onclick = () => saisie(asm);
       if (api.$('#tOpen', el)) api.$('#tOpen', el).onclick = () => { const win = window.open('about:blank', '_blank');
         api.docs.blob(r.docId).then(b => { if (!b) { win?.close(); return api.toast('S-13 pas encore reçu sur cet appareil : synchronisez puis réessayez.', 'error'); } if (win) win.location = URL.createObjectURL(b); else api.download(r.docName, b); }); };
+      if (api.$('#tDate', el)) api.$('#tDate', el).onchange = e => { const v = e.target.value; if (!v || v > S13Iso(today())) { api.toast('Date invalide', 'error'); view(); return; }
+        r.date = v; r.counts = S13.recount(r.list, new Date(v + 'T00:00')); H.sort((x, y) => String(y.date || '').localeCompare(String(x.date || ''))); api.save(); try { App.circo?.syncS13?.(); } catch (er) { console.warn(er); } view(); };
       if (api.$('#tToday', el)) api.$('#tToday', el).onclick = () => { r.date = S13Iso(today()); r.counts = S13.recount(r.list, today()); api.save(); view(); };
       api.$('#tDel', el).onclick = async () => { if (!(await api.confirm('Supprimer l’analyse', `Supprimer l’analyse du ${fr(r.date)} pour ${asm} ?`, 'Supprimer', true))) return;
         H.shift(); if (!H.length) { delete store().analyses[asm]; for (const d of api.docs.list({asm, kind: 's13'})) await api.docs.remove(d.id); } api.save(); view(); };

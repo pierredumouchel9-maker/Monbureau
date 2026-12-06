@@ -369,14 +369,31 @@ App.circo = (() => {
 
   // Territoires et Non parcourus du dernier cycle : repris de la dernière étude S-13 de chaque assemblée
   // (Non parcourus = territoires non parcourus depuis plus de 12 mois ou sans date, ⚫)
-  function etudeS13(a) { const A = api.data.modules.territoires?.analyses || {}, K = App.terr?.K || ckey, k = Object.keys(A).find(x => K(x) === K(a)); return k ? (A[k] || [])[0] || null : null; }
+  // cycle qui contient une date (aaaa-mm-jj) ; après la fin du dernier cycle : le dernier cycle
+  function cycleDe(date) {
+    if (!date) return null; const cs = sortedCycles();
+    const c = cs.find(x => { const p = cyclePeriode(x); return p && date >= p[0] && date <= p[1]; }); if (c) return c;
+    const last = cs.at(-1), p = last && cyclePeriode(last); return p && date > p[1] ? last : null;
+  }
+  const etudesS13 = a => { const A = api.data.modules.territoires?.analyses || {}, K = App.terr?.K || ckey, k = Object.keys(A).find(x => K(x) === K(a)); return k ? (A[k] || []) : []; };
+  // chaque étude S-13 va dans le cycle de sa date ; le cycle garde la plus récente de sa période
   function syncS13() {
-    const c = sortedCycles().at(-1); if (!c) return 0; let n2 = 0; c.valeurs ??= {}; c.s13 ??= {};
+    let n2 = 0; const cs = sortedCycles();
     for (const a of store().assemblees.filter(x => !isGroup(x))) {
-      const r = etudeS13(a); if (!r || !(r.total >= 0)) continue;
-      const v = c.valeurs[a] ??= {}, np = r.counts?.p12 ?? null;
-      if (n(v.terr) !== r.total || (np !== null && n(v.nonparc) !== np)) { v.terr = r.total; if (np !== null) v.nonparc = np; n2++; }
-      c.s13[a] = r.date || '';
+      const parCycle = new Map();
+      for (const r of etudesS13(a)) { if (!r || !(r.total >= 0) || !r.date) continue; const c = cycleDe(r.date); if (c && (!parCycle.has(c) || r.date > parCycle.get(c).date)) parCycle.set(c, r); }
+      for (const c of cs) {
+        c.valeurs ??= {}; const v = c.valeurs[a] ??= {}, r = parCycle.get(c);
+        if (r) {
+          c.s13 ??= {}; c.s13av ??= {};
+          if (c.s13[a] === undefined && !c.s13av[a]) c.s13av[a] = {terr: v.terr ?? null, nonparc: v.nonparc ?? null};   // chiffre du classeur, rendu si l'étude change de cycle
+          const np = r.counts?.p12 ?? null;
+          if (n(v.terr) !== r.total || (np !== null && n(v.nonparc) !== np) || c.s13[a] !== r.date) { v.terr = r.total; if (np !== null) v.nonparc = np; c.s13[a] = r.date; n2++; }
+        } else if (c.s13?.[a] !== undefined) {   // plus d'étude dans ce cycle : on rend le chiffre du classeur s'il est connu
+          const av = c.s13av?.[a]; if (av) { v.terr = av.terr; v.nonparc = av.nonparc; delete c.s13av[a]; }
+          delete c.s13[a]; n2++;
+        }
+      }
     }
     if (n2) api.save(); return n2;
   }
@@ -2155,7 +2172,7 @@ App.circo = (() => {
     for (const c of sortedCycles().reverse()) { const pc = proclCount(c, k); if (pc.liste) return {...pc, cycle: c.code}; }
     return null;
   }
-  return {mount, syncS13, IND, importFlow, parseCell, noteListChanges, setFonctions, dernierCycle, proclEtude};
+  return {mount, syncS13, cycleDe, IND, importFlow, parseCell, noteListChanges, setFonctions, dernierCycle, proclEtude};
 })();
 
 App.registerSkill({
