@@ -15,7 +15,8 @@ App.organigramme = (() => {
     [/qualifie|classe complementaire/, null], [/estrade|\bscene/, 'Scène'], [/\bmicros?\b|perches?\b/, 'Micros'], [/bibliotheque|cyber|jw ?donate|publisher|\btps\b/, null],
     [/nettoyage/, null], [/supervise/, null], [/specifique/, null], [/association|alctj/, null],
     [/discours/, 'Discours publics'],
-    [/audio|video|\bsono/, 'Audio/vidéo'],
+    [/audio|video|\bsono|multimedia/, 'Audio/vidéo'],
+    [/^anciens?$|^pionniers?$|^assistants?( ministeriels?)?$|comite de service/, null],
     [/comite de gestion|representant au cg|^cg\b/, 'Comité de gestion'],
     [/comptab|\bcomptes?\b/, 'Comptes'],
     [/territoire/, 'Territoires'],
@@ -26,7 +27,7 @@ App.organigramme = (() => {
     [/aumoni/, 'Aumônier'],
     [/\bclh\b|comite de liaison/, 'CLH'],
     [/tour de garde/, 'TG'],
-    [/vie (et|chretienne)|ministere/, 'VCM'],
+    [/vie (et|chretienne)|ministere|^vcm\b|\bvcm$/, 'VCM'],
     [/predication/, 'Resp. Prédication'],
     [/secretai?r/, 'Secrétaire'],
     [/coordinat/, 'CCA'],
@@ -99,7 +100,7 @@ App.organigramme = (() => {
         if (nomAt(tok, i, M)) {             // NOM Prénom
           const k = M.nomTok.length;
           for (const pl of [1, 2]) {
-            const sc = prenomScore(tok, i + k, i + k + pl, M, false); if (!sc) continue;
+            const sc = prenomScore(tok, i + k, i + k + pl, M, true); if (!sc) continue;
             if (!best || sc > best.sc) { best = {id: M.id, sc, a: i, b: i + k + pl}; tie = false; } else if (sc === best.sc && best.id !== M.id) tie = true;
           }
         }
@@ -161,6 +162,16 @@ App.organigramme = (() => {
             if (g) { if (!tag && g !== 'none') tag = g; if (found || useLeft) break; continue; }
             if (!useLeft) { role = roleOfLabel(U); label = U; found = true; break; }            // tableau : on continue vers le haut seulement pour trouver l'en-tête « Responsables / Adjoints »
           }
+          // une ligne d'en-têtes (« Multimédia · Accueil · Estrade · Perches… ») entre cet intitulé et le nom :
+          // le nom appartient à la rubrique de cette ligne la plus proche à sa gauche (liste sur deux colonnes)
+          if (found && !useLeft && role) {   // pas pour une colonne à ignorer (« Anciens », « Pionniers »…)
+            const heads = cells.filter(o => labelish(o) && o.y > label.y + 2 && o.y < c.y - 1 && canon(o.text) !== undefined && !genericTag(o.text) && !/supervis/i.test(N(o.text)));
+            if (heads.length) {
+              const yh = Math.max(...heads.map(o => o.y)), row = cells.filter(o => labelish(o) && sameLine(o, {y: yh, h: heads[0].h}) && canon(o.text) !== undefined && !/supervis/i.test(N(o.text)));
+              const H = row.filter(o => o.x <= nx + 5).sort((a, b) => b.x - a.x)[0];
+              if (H && row.length >= 3) { role = roleOfLabel(H); label = H; }
+            }
+          }
         }
         if (!role) continue;
         raw.push({pid: nm.id, role, tag, key: label.key || (pg + ':' + label.i), y: c.y, x: nx});
@@ -181,9 +192,15 @@ App.organigramme = (() => {
     const out = [];
     for (const g of Object.values(groups)) {
       g.sort((a, b) => a.y - b.y || a.x - b.x);
-      const tagged = g.some(r => r.tag);
+      // liste sur plusieurs colonnes sous une même rubrique : équipe (ex. perches), personne n'est retenu
+      const colsX = []; for (const r of g) if (!colsX.some(x => Math.abs(x - r.x) < 30)) colsX.push(r.x);
+      if (colsX.length > 1 && g.length > 4) continue;
+      // « Adjoints » sur la première ligne : les noms qui suivent dans la même colonne sont aussi des adjoints
+      const etat = new Map();
+      for (const r of g) { const kx = colsX.find(x => Math.abs(x - r.x) < 30); if (r.tag) etat.set(kx, r.tag); else if (etat.get(kx) === 'adj') r.tag = 'adj'; }
+      const tagged = g.some(r => r.tag), nAdj = g.filter(r => r.tag === 'adj').length;
       g.forEach((r, i) => {
-        if (tagged) { if (r.tag) out.push({...r, adj: r.tag === 'adj'}); else if (i === 0) out.push({...r, adj: false}); }
+        if (tagged) { if (r.tag === 'adj') { if (nAdj <= 4) out.push({...r, adj: true}); } else if (r.tag) out.push({...r, adj: false}); else if (i === 0) out.push({...r, adj: false}); }   // plus de 4 adjoints : c'est une équipe
         else if (g.length <= 3 || ASSOC.includes(r.role)) out.push({...r, adj: false});
       });
     }
