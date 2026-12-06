@@ -378,7 +378,7 @@ App.registerSkill({
     function view() {
       const asm = state.asm, H = store().analyses[asm] || [], r = H[0];
       if (!r) return home();
-      const prev = H[1], cyc = App.circo?.cycleDe?.(r.date) || lastCycle(), sum = r.partiel ? r.total : Object.values(r.counts).reduce((a, b) => a + b, 0);
+      const prev = H[1], cyc = (r.cycle && (circ().cycles || []).find(c => c.code === r.cycle)) || App.circo?.cycleDe?.(r.date) || lastCycle(), sum = r.partiel ? r.total : Object.values(r.counts).reduce((a, b) => a + b, 0);
       const rows = r.list.filter(t => (!state.filter || t.cat === state.filter) && (!state.q || api.norm(t.id).includes(api.norm(state.q))));
       el.innerHTML = `<div class="page-head"><div><h1>🗺️ ${api.esc(asm)}</h1><p>Analyse du S-13 au <strong>${fr(r.date)}</strong> · ${r.format === 'manuel' ? 'résultat saisi à la main' : api.esc(r.docName) + ' · ' +  `présentation ${r.format === 'colonnes' ? 'S-13-Z (territoires en colonnes)' : 'en tableau (un territoire par ligne)'}`}</p></div>
         <div class="row"><button class="btn" id="tBack">← Toutes les assemblées</button><button class="btn" id="tNew">Importer un nouveau S-13</button><button class="btn" id="tMan">${r.format === 'manuel' ? '✍️ Modifier le résultat' : '✍️ Saisir le résultat'}</button></div></div>
@@ -393,7 +393,7 @@ App.registerSkill({
           </div>${bar(r)}
           ${r.warn.length ? `<div class="notice warn small" style="margin-top:10px">${r.warn.map(api.esc).join('<br>')}</div>` : ''}
           <div class="row" style="margin-top:12px;flex-wrap:wrap">
-            ${cyc ? `<button class="btn primary" id="tReport">Reporter dans le cycle ${api.esc(cyc.code)} (Territoires ${r.total} · Non parcourus depuis 1 an ${r.counts.p12})</button>` : ''}
+            ${cyc ? `<span class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn primary" id="tReport">Reporter dans le cycle</button><select id="tCyc" style="width:auto;font-weight:600">${[...(circ().cycles || [])].sort((a, b) => b.code.localeCompare(a.code)).map(c => `<option ${c.code === cyc.code ? 'selected' : ''}>${api.esc(c.code)}</option>`).join('')}</select><span class="small muted">Territoires ${r.total} · Non parcourus depuis 1 an ${r.counts.p12}</span></span>` : ''}
             <button class="btn" id="tPdf">PDF de l’analyse</button>${r.docId ? '<button class="btn" id="tOpen">Ouvrir le S-13</button>' : ''}
             ${r.list.length ? `<label class="row small" style="gap:6px;margin-left:auto" title="L’âge des territoires est calculé à cette date (date d’impression du S-13 par défaut)">Analyse au <input type="date" id="tDate" value="${api.esc(r.date || '')}" max="${S13Iso(today())}" style="width:auto"></label>` : ''}
             ${r.list.length && r.date !== S13Iso(today()) ? `<button class="btn" id="tToday">Recalculer à la date du jour</button>` : ''}
@@ -413,7 +413,7 @@ App.registerSkill({
       const q = api.$('#tQ', el); if (q) q.oninput = () => { state.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { view(); const n = api.$('#tQ', el); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300); };
       for (const inp of api.$$('[data-fix]', el)) inp.onchange = () => { const t = r.list.find(x => x.id === inp.dataset.fix); if (!t) return; t.last = inp.value; t.fixed = true; r.counts = S13.recount(r.list, new Date(r.date + 'T00:00')); api.save(); view(); };
       if (api.$('#tReport', el)) api.$('#tReport', el).onclick = () => {
-        const c = App.circo?.cycleDe?.(r.date) || lastCycle(); if (!c) return; const key = (circ().assemblees || []).find(a => ckey(a) === ckey(asm)) || asm;
+        const code = api.$('#tCyc', el)?.value, c = (circ().cycles || []).find(x => x.code === code) || lastCycle(); if (!c) return; r.cycle = c.code;  /* le cycle choisi reste attaché à l'analyse */ const key = (circ().assemblees || []).find(a => ckey(a) === ckey(asm)) || asm;
         c.valeurs[key] ??= {}; c.valeurs[key].terr = r.total; c.valeurs[key].nonparc = r.counts.p12; api.save(); try { App.circo?.syncS13?.(); } catch (e) { console.warn(e); }
         api.toast(`Cycle ${c.code} – ${key} : ${r.total} territoires, ${r.counts.p12} non parcourus depuis 1 an`);
       };
@@ -422,7 +422,7 @@ App.registerSkill({
       if (api.$('#tOpen', el)) api.$('#tOpen', el).onclick = () => { const win = window.open('about:blank', '_blank');
         api.docs.blob(r.docId).then(b => { if (!b) { win?.close(); return api.toast('S-13 pas encore reçu sur cet appareil : synchronisez puis réessayez.', 'error'); } if (win) win.location = URL.createObjectURL(b); else api.download(r.docName, b); }); };
       if (api.$('#tDate', el)) api.$('#tDate', el).onchange = e => { const v = e.target.value; if (!v || v > S13Iso(today())) { api.toast('Date invalide', 'error'); view(); return; }
-        r.date = v; r.counts = S13.recount(r.list, new Date(v + 'T00:00')); H.sort((x, y) => String(y.date || '').localeCompare(String(x.date || ''))); api.save(); try { App.circo?.syncS13?.(); } catch (er) { console.warn(er); } view(); };
+        r.date = v; delete r.cycle; r.counts = S13.recount(r.list, new Date(v + 'T00:00')); H.sort((x, y) => String(y.date || '').localeCompare(String(x.date || ''))); api.save(); try { App.circo?.syncS13?.(); } catch (er) { console.warn(er); } view(); };
       if (api.$('#tToday', el)) api.$('#tToday', el).onclick = () => { r.date = S13Iso(today()); r.counts = S13.recount(r.list, today()); api.save(); view(); };
       api.$('#tDel', el).onclick = async () => { if (!(await api.confirm('Supprimer l’analyse', `Supprimer l’analyse du ${fr(r.date)} pour ${asm} ?`, 'Supprimer', true))) return;
         H.shift(); if (!H.length) { delete store().analyses[asm]; for (const d of api.docs.list({asm, kind: 's13'})) await api.docs.remove(d.id); } api.save(); view(); };

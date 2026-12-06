@@ -232,7 +232,7 @@ App.circo = (() => {
     const m = /de\s+([a-zéû]+)\s+(\d{4})\s+(?:a|à)\s+([a-zéû]+)\s+(\d{4})/i.exec(api.norm(c.libelle || ''));
     if (m && MOISN[m[1]] && MOISN[m[3]]) return [`${m[2]}-${String(MOISN[m[1]]).padStart(2, '0')}-01`, `${m[4]}-${String(MOISN[m[3]]).padStart(2, '0')}-31`];
     const y = +(/(\d{4})/.exec(c.code || '') || [])[1]; if (!y) return null;
-    return /B/i.test(c.code.replace(/^\D*\d{4}/, '')) ? [`${y}-03-01`, `${y}-08-31`] : [`${y - 1}-09-01`, `${y}-02-29`];
+    return /B/i.test(c.code.replace(/\d{4}/, '')) ? [`${y}-03-01`, `${y}-08-31`] : [`${y - 1}-09-01`, `${y}-02-29`];
   }
   function baptCycle(c) {
     const per = cyclePeriode(c); if (!per) return null;
@@ -381,7 +381,7 @@ App.circo = (() => {
     let n2 = 0; const cs = sortedCycles();
     for (const a of store().assemblees.filter(x => !isGroup(x))) {
       const parCycle = new Map();
-      for (const r of etudesS13(a)) { if (!r || !(r.total >= 0) || !r.date) continue; const c = cycleDe(r.date); if (c && (!parCycle.has(c) || r.date > parCycle.get(c).date)) parCycle.set(c, r); }
+      for (const r of etudesS13(a)) { if (!r || !(r.total >= 0) || !r.date) continue; const c = (r.cycle && cs.find(x => x.code === r.cycle)) || cycleDe(r.date); if (c && (!parCycle.has(c) || r.date > parCycle.get(c).date)) parCycle.set(c, r); }
       for (const c of cs) {
         c.valeurs ??= {}; const v = c.valeurs[a] ??= {}, r = parCycle.get(c);
         if (r) {
