@@ -1954,8 +1954,9 @@ App.circo = (() => {
       if (c.length === 1) { p = c[0]; x.pid = p.id; } }
     if (p && !p.civilite && ['Frère', 'Sœur'].includes(x.sexe)) p.civilite = x.sexe;
     if (!p || !a.date || p.bapteme === a.date) return null;
-    if (!x.prev) x.prev = {bapteme: p.bapteme || '', statut: p.statut || ''};
+    if (!x.prev) x.prev = {bapteme: p.bapteme || '', statut: p.statut || '', fonction: p.fonction || ''};
     const avant = p.bapteme; p.bapteme = a.date; if (p.statut === 'PNB') p.statut = '';
+    if (/\bPNB\b|non[\s-]?baptis/i.test(p.fonction || '')) p.fonction = '';   // baptisé : plus PNB dans la fonction non plus
     return {p, avant};
   }
   // baptisés qui n'ont pas (encore) de fiche dans l'annuaire
@@ -1969,11 +1970,14 @@ App.circo = (() => {
     }
     if (k) api.save(); return k;
   }
-  function reporterBaptemes() { const res = (store().baptemes || []).flatMap(a => (a.baptises || []).map(x => baptAnnuaire(x, a))); if (res.some(Boolean)) api.save(); return res.filter(Boolean); }
+  function reporterBaptemes() {
+    const res = (store().baptemes || []).flatMap(a => (a.baptises || []).map(x => baptAnnuaire(x, a)));
+    let k = 0; for (const p of api.data.persons) if (p.bapteme && (/\bPNB\b|non[\s-]?baptis/i.test(p.fonction || '') || p.statut === 'PNB')) { if (/\bPNB\b|non[\s-]?baptis/i.test(p.fonction || '')) p.fonction = ''; if (p.statut === 'PNB') p.statut = ''; k++; }
+    if (k || res.some(Boolean)) api.save(); return res.filter(Boolean); }
   function baptRetire(x, a) {
     const p = x.pid && api.data.persons.find(q => q.id === x.pid);
     if (!p || !x.prev || p.bapteme !== a.date) return null;
-    p.bapteme = x.prev.bapteme; if (!p.bapteme && x.prev.statut === 'PNB') p.statut = 'PNB';
+    p.bapteme = x.prev.bapteme; if (!p.bapteme && x.prev.statut === 'PNB') p.statut = 'PNB'; if (!p.bapteme && x.prev.fonction && !p.fonction) p.fonction = x.prev.fonction;
     return p;
   }
   const majToast = res => { const r = res.filter(Boolean); if (!r.length) return;

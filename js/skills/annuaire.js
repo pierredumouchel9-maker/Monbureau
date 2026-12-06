@@ -869,7 +869,7 @@ App.annuaire = (() => {
           // statut de pionnier : le plus récent noté dans l'analyse de la circonscription
           const circ = api.moduleData('circonscription', {cycles: [], assemblees: [], fiches: {}}), cyc = [...(circ.cycles || [])].sort((a, b) => b.code.localeCompare(a.code));
           // à défaut, le statut de la fiche (lu sur les S-21)
-          statutOf = p => { for (const c of cyc) { const e = circ.suivi?.[c.id]?.[p.id]; if (e && e.statut !== undefined) return e.statut || ''; } return ['PNB', 'PP', 'PS'].includes(p.statut) ? p.statut : ''; };
+          statutOf = p => { const st = (() => { for (const c of cyc) { const e = circ.suivi?.[c.id]?.[p.id]; if (e && e.statut !== undefined) return e.statut || ''; } return ['PNB', 'PP', 'PS'].includes(p.statut) ? p.statut : ''; })(); return st === 'PNB' && p.bapteme ? '' : st; };   // baptisé : plus PNB, même si le dernier cycle le notait encore
           const hit = (p, k) => k === 'aucune' ? !p.fonction : k.startsWith('f:') ? p.fonction === k.slice(2)
             : k.startsWith('s:') ? statutOf(p) === k.slice(2) : k.startsWith('r:') ? (p.resp || []).includes(k.slice(2)) : k === 'comite' ? COMITE.some(r => (p.resp || []).includes(r)) : true;
           const groups = {}; for (const k of fSel) (groups[groupOf(k)] ??= []).push(k);
