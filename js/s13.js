@@ -40,10 +40,11 @@ App.s13 = (() => {
     const terr = [];
     pages.forEach((cells, pg) => {
       // modèle S-13-Z : au moins deux en-têtes « N° <territoire> » sur la page (un « N° » seul sous « Terr. » = modèle en tableau)
-      if (cells.filter(c => /^N[°o]\s*\S/.test(c.text)).length < 2) return;
-      const heads = cells.filter(c => /^N[°o]\s*\S/.test(c.text) || /^N[°o]\s*$/.test(c.text));
+      const NUM = /^N(?:[°º]|o\.|o(?=\s))\s*\S/;   // « N° 12 », « No. 12 » — pas « Noémie »
+      if (cells.filter(c => NUM.test(c.text)).length < 2) return;
+      const heads = cells.filter(c => NUM.test(c.text) || /^N[°º]\s*$/.test(c.text));
       heads.sort((a, b) => a.x - b.x);
-      const cols = heads.map((h, i) => ({id: h.text.replace(/^N[°o]\s*/, '').trim(), x0: h.x - 6, x1: i + 1 < heads.length ? heads[i + 1].x - 6 : Infinity, y: h.y, dates: [], page: pg + 1}));
+      const cols = heads.map((h, i) => ({id: h.text.replace(/^N(?:[°º]|o\.?)\s*/, '').trim(), x0: h.x - 6, x1: i + 1 < heads.length ? heads[i + 1].x - 6 : Infinity, y: h.y, dates: [], page: pg + 1}));
       for (const c of cells) {
         if (heads.includes(c)) continue;
         const ds = datesIn(c.text); if (!ds.length) continue;
@@ -56,7 +57,9 @@ App.s13 = (() => {
   }
   // Modèle en tableau (ex. Territory Helper) : une page par secteur (« Terr. n° : BARBERY »), une ligne par territoire (n° à gauche) ;
   // le nom de l'attributaire est juste au-dessus du n°, les dates « attribué le / entièrement parcouru le » juste en dessous.
-  const ID_RE = /^(?:[A-Za-zÀ-ÿ]{1,15}[.\s_-]?)?\d{1,4}[A-Za-z]?(?:[\s-][A-Za-z0-9]{1,3})?$/;   // 12, C-11, 3A, Hubert.01…
+  const ID_RE = /^(?:[A-Za-zÀ-ÿ]{1,15}\d{0,3}[.\s_-]?)?\d{1,4}[A-Za-z]?(?:[\s-][A-Za-z0-9]{1,3}){0,2}$/;   // 12, C-11, 3A, Hubert.01, CAM1-1-N…
+  // n° en tête de case, parfois collé à la première date (« T-61-N 2026/04/02 »)
+  const idTxt = c => { const t = c.text.trim(); if (ID_RE.test(t) && !datesIn(t).length) return t; const m = /^(\S+)\s+\d/.exec(t); return m && ID_RE.test(m[1]) && !datesIn(m[1]).length && datesIn(t).length ? m[1] : null; };
   function rows(pages) {
     const terr = [];
     pages.forEach((cells, pg) => {
@@ -66,9 +69,11 @@ App.s13 = (() => {
       const headY = Math.max(lab ? lab.y : 0, ...cells.filter(c => /^(le|parcouru|n[°o]|terr\.?|attribu[ée]e?|entièrement|dernière fois le\**|parcouru la)$/i.test(c.text.trim())).map(c => c.y));
       const foot = Math.min(...cells.filter(c => /^\*\*|^s-13\b/i.test(c.text.trim())).map(c => c.y), Infinity);
       const body = cells.filter(c => c.y > headY + 1 && c.y < foot - 1);
-      const cand = body.filter(c => ID_RE.test(c.text.trim()) && !datesIn(c.text).length);
+      const cand = body.filter(c => idTxt(c));
       const minX = Math.min(...cand.map(c => c.x)), ids = cand.filter(c => c.x <= minX + 15).sort((a, b) => a.y - b.y);
       const dated = body.filter(c => datesIn(c.text).length);
+      // page de suite (le territoire du bas de la page précédente continue ici) : ses dates vont à ce territoire
+      if (!ids.length && !title && terr.length && dated.length) { const last = terr[terr.length - 1]; for (const c of dated) last.dates.push(...datesIn(c.text)); return; }
       if (!ids.length) {   // pas de numéros : une ligne datée = un territoire
         const lines = []; for (const c of dated) { const l = lines.find(l => sameLine(l, c)); l ? l.cells.push(c) : lines.push({y: c.y, h: c.h, cells: [c]}); }
         for (const l of lines) terr.push({id: title, dates: l.cells.flatMap(c => datesIn(c.text)), page: pg + 1});
@@ -77,7 +82,7 @@ App.s13 = (() => {
       const gap = ids.length > 1 ? (ids.at(-1).y - ids[0].y) / (ids.length - 1) : 30;
       const bands = ids.map((c, k) => ({c, lo: k ? (ids[k - 1].y + c.y) / 2 : c.y - gap / 2, hi: k + 1 < ids.length ? (c.y + ids[k + 1].y) / 2 : c.y + gap / 2, dates: []}));
       for (const c of dated) { const b = bands.find(b => c.y >= b.lo && c.y < b.hi) || (c.y < bands[0].lo ? bands[0] : null); if (b) b.dates.push(...datesIn(c.text)); }
-      for (const b of bands) terr.push({id: title ? `${title} ${b.c.text.trim()}` : b.c.text.trim(), dates: b.dates, page: pg + 1});
+      for (const b of bands) terr.push({id: title ? `${title} ${idTxt(b.c)}` : idTxt(b.c), dates: b.dates, page: pg + 1});
     });
     return terr;
   }
