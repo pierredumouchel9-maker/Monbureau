@@ -6,7 +6,7 @@
 (() => {
   const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const css = document.createElement('style');
-  css.textContent = `.mb-combo{position:fixed;z-index:2147483000;background:var(--card,#fff);border:1px solid var(--line,#d8d8d8);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.16);max-height:280px;overflow:auto;padding:4px 0;font-size:.92rem}
+  css.textContent = `.mb-combo{position:fixed;z-index:2147483000;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:var(--card,#fff);border:1px solid var(--line,#d8d8d8);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.16);max-height:280px;overflow:auto;padding:4px 0;font-size:.92rem}
 .mb-combo div{padding:6px 10px;cursor:pointer;line-height:1.25}.mb-combo div small{display:block;color:var(--muted,#777);font-size:.78rem}
 .mb-combo div.on,.mb-combo div:hover{background:var(--accent-soft,#e8f0fb)}`;
   document.head.appendChild(css);
@@ -54,11 +54,23 @@
   document.addEventListener('input', e => { const i = e.target; if (i.dataset?.combo && e.isTrusted) open(i); }, true);
   document.addEventListener('focusin', e => { const i = e.target; if (i.dataset?.combo) { i._mbChoisi = null; if (!i.value) open(i, true); } });
   document.addEventListener('click', e => { const i = e.target; if (i.dataset?.combo && !pop) open(i, !i.value); });
-  document.addEventListener('focusout', e => { if (e.target === cur) setTimeout(() => { if (document.activeElement !== cur) close(); }, 150); });
+  // écran tactile : faire défiler la liste ne choisit rien ; seul un appui bref sur un nom le choisit
+  let touche = null, toucheLe = 0;
+  document.addEventListener('touchstart', e => {
+    if (pop && pop.contains(e.target)) { const t = e.touches[0]; touche = {x: t.clientX, y: t.clientY, bouge: false}; toucheLe = Date.now(); }
+    else if (pop && e.target !== cur) close();   // appui ailleurs : on ferme la liste
+  }, {capture: true, passive: true});
+  document.addEventListener('touchmove', e => { if (touche) { const t = e.touches[0]; if (Math.abs(t.clientY - touche.y) > 8 || Math.abs(t.clientX - touche.x) > 8) touche.bouge = true; toucheLe = Date.now(); } }, {capture: true, passive: true});
+  document.addEventListener('focusout', e => { if (e.target === cur) setTimeout(() => { if (document.activeElement !== cur && Date.now() - toucheLe > 700) close(); }, 150); });
   // la valeur choisie a déjà déclenché « change » : pas de second « change » à la sortie du champ
   document.addEventListener('change', e => { const i = e.target; if (i.dataset?.combo && e.isTrusted && i._mbChoisi === i.value) e.stopImmediatePropagation(); }, true);
   document.addEventListener('mousedown', e => { if (pop && pop.contains(e.target)) { e.preventDefault(); const d = e.target.closest('[data-k]'); if (d) choose(+d.dataset.k); } }, true);
-  document.addEventListener('touchend', e => { if (pop && pop.contains(e.target)) { const d = e.target.closest('[data-k]'); if (d) { e.preventDefault(); choose(+d.dataset.k); } } }, {capture: true, passive: false});
+  document.addEventListener('touchend', e => {
+    if (!pop || !pop.contains(e.target)) { touche = null; return; }
+    const tap = touche && !touche.bouge; touche = null; toucheLe = Date.now();
+    e.preventDefault();   // pas de clic simulé derrière
+    if (tap) { const d = e.target.closest('[data-k]'); if (d) choose(+d.dataset.k); }
+  }, {capture: true, passive: false});
   document.addEventListener('keydown', e => {
     if (!pop || e.target !== cur) return;
     const n = items.length;
