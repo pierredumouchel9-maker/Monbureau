@@ -20,7 +20,8 @@
     if (!i.name) i.name = 'search-' + Math.random().toString(36).slice(2, 8);   // Safari ne propose pas ses contacts dans un champ « search »
   }
   const scan = root => { if (root.matches?.('input[list]')) prepare(root); root.querySelectorAll?.('input[list]').forEach(prepare); };
-  new MutationObserver(ms => { for (const m of ms) { if (m.type === 'attributes') prepare(m.target); else m.addedNodes.forEach(n => n.nodeType === 1 && scan(n)); } })
+  new MutationObserver(ms => { if (cur && !cur.isConnected) close();   // champ disparu (autre page, autre skill) : la liste part avec lui
+    for (const m of ms) { if (m.type === 'attributes') prepare(m.target); else m.addedNodes.forEach(n => n.nodeType === 1 && scan(n)); } })
     .observe(document.documentElement, {childList: true, subtree: true, attributes: true, attributeFilter: ['list']});
   document.addEventListener('DOMContentLoaded', () => scan(document));
 
@@ -41,7 +42,7 @@
   }
   const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   function place() {
-    if (!pop || !cur) return; const r = cur.getBoundingClientRect(), bas = window.innerHeight - r.bottom;
+    if (!pop || !cur) return; if (!cur.isConnected) { close(); return; } const r = cur.getBoundingClientRect(), bas = window.innerHeight - r.bottom;
     pop.style.left = r.left + 'px'; pop.style.minWidth = Math.max(r.width, 220) + 'px';
     if (bas < 200 && r.top > bas) { pop.style.top = ''; pop.style.bottom = (window.innerHeight - r.top + 2) + 'px'; } else { pop.style.bottom = ''; pop.style.top = (r.bottom + 2) + 'px'; }
   }
@@ -80,4 +81,6 @@
   }, true);
   window.addEventListener('scroll', e => { if (pop && !pop.contains(e.target)) place(); }, true);
   window.addEventListener('resize', place);
+  window.addEventListener('hashchange', () => close());   // changement de page ou de skill
+  document.addEventListener('visibilitychange', () => { if (document.hidden) close(); });
 })();
