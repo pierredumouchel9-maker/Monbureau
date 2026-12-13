@@ -2212,7 +2212,7 @@ App.circo = (() => {
     for (const c of sortedCycles().reverse()) { const pc = proclCount(c, k); if (pc.liste) return {...pc, cycle: c.code}; }
     return null;
   }
-  return {mount, syncS13, cycleDe, IND, importFlow, parseCell, noteListChanges, setFonctions, dernierCycle, proclEtude};
+  return {mount, syncS13, cycleDe, cyclePeriode, IND, importFlow, parseCell, noteListChanges, setFonctions, dernierCycle, proclEtude};
 })();
 
 App.registerSkill({

@@ -27,6 +27,7 @@ App.registerSkill({
         </div>
 
         <div class="card stack" id="cSync"></div>
+        <div class="card stack" id="cConserv"></div>
         <div class="card stack" id="cMail"><strong>Messagerie pour envoyer les mails</strong>
           <label class="row small"><input type="radio" name="mMode" value="" ${(s.messagerie?.mode || '') !== 'webmail' ? 'checked' : ''}> Application Mail de l’appareil (Mail, Gmail…)</label>
           <label class="row small"><input type="radio" name="mMode" value="webmail" ${s.messagerie?.mode === 'webmail' ? 'checked' : ''}> Ma messagerie web (messagerie sécurisée…)</label>
@@ -50,6 +51,7 @@ App.registerSkill({
           <div><button class="btn danger" id="wipe">Effacer toutes les données</button></div></div>
       </div>`;
     if (App.dropbox) App.dropbox.card(api.$('#cSync', el));
+    if (App.conservation) App.conservation.carte(api.$('#cConserv', el));
     api.$('#mSave', el).addEventListener('click', () => {
       const mode = api.$('input[name=mMode]:checked', el)?.value || '', url = api.$('#mUrl', el).value.trim();
       if (mode === 'webmail' && !/^https:\/\/\S+\.\S+/.test(url)) return api.toast('Indiquez l’adresse de votre messagerie web (elle commence par https://).', 'error');

@@ -326,6 +326,12 @@ App.annuaire = (() => {
       <label class="field wide"><span>Notes</span><textarea name="notes" rows="2">${api.esc(p.notes)}</textarea></label>
       <div class="notice danger small wide hidden" id="pErr"></div></form>`;
     const actions = [];
+    // ne plus rien garder d'une personne qui n'est plus Témoin de Jéhovah (fiche, suivi des cycles, attributions, baptême)
+    if (!isNew && App.conservation) actions.push({label: 'N’est plus Témoin de Jéhovah', kind: 'danger', onClick: async () => {
+      const t = App.conservation.traces(p);
+      if (!await api.confirm('N’est plus Témoin de Jéhovah', `Tout ce qui concerne ${fullName(p)} sera effacé : sa fiche, sa photo, son suivi dans tous les cycles${t.length ? ` et ${t.length} mention${t.length > 1 ? 's' : ''} ailleurs (attributions, baptême…)` : ''}. Une attribution en cours devra être confiée à un autre frère. C’est définitif.`, 'Tout effacer', true)) return false;
+      await App.conservation.oublier(p); api.toast('Plus aucune donnée conservée sur cette personne'); return 'deleted';
+    }});
     if (!isNew) actions.push({label: 'Supprimer', kind: 'danger', onClick: async () => {
       if (!await api.confirm('Supprimer', `Supprimer ${fullName(p)} de l’annuaire ?`, 'Supprimer', true)) return false;
       api.data.persons = api.data.persons.filter(x => x.id !== p.id); api.save(); await api.photos.set(p.id, null); api.toast('Personne supprimée'); return 'deleted';
