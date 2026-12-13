@@ -242,8 +242,9 @@ App.circo = (() => {
     // aucune assemblée de circonscription dans la période du cycle : celles de son année de service
     if (!acs.length) { const yc = +(/(\d{4})/.exec(c.code || c.libelle || '') || [])[1]; if (yc) acs = (store().baptemes || []).filter(a => a.date && anneeServ(a.date) === yc - 1); }
     if (!acs.length) return null;
-    const par = {}; for (const x of acs.flatMap(a => a.baptises || [])) { const k = store().assemblees.find(a => ckey(a) === ckey(x.asm || '')) || x.asm || '—'; par[k] = (par[k] || 0) + 1; }
-    return {acs, par, total: acs.reduce((t, a) => t + (a.baptises || []).length, 0)};
+    const par = {}, sexe = {}; for (const x of acs.flatMap(a => a.baptises || [])) { const k = store().assemblees.find(a => ckey(a) === ckey(x.asm || '')) || x.asm || '—'; par[k] = (par[k] || 0) + 1;
+      const sx = sexe[k] ??= {f: 0, s: 0}; if (x.sexe === 'Frère') sx.f++; else if (x.sexe === 'Sœur') sx.s++; }
+    return {acs, par, sexe, total: acs.reduce((t, a) => t + (a.baptises || []).length, 0)};
   }
   // colonne « Bapt. » : si le cycle n'a aucun chiffre de baptêmes, on prend ceux de l'onglet Baptêmes (assemblées de circonscription)
   function withBapt(cy) { if (!cy) return cy; const bc = baptCycle(cy); if (!bc || counted().some(a => n(cy.valeurs[a]?.bapt) !== null)) return cy;
@@ -424,11 +425,16 @@ App.circo = (() => {
       if (v === null || p === null || p === undefined || v === p) return '';
       const d = v - p; return `<span class="small" style="color:${d > 0 ? 'var(--ok)' : 'var(--danger)'};margin-left:3px">${d > 0 ? '+' : ''}${fmt(d)}</span>`;
     };
+    // baptêmes : nombre de frères et de sœurs (onglet Baptêmes), quand il correspond au chiffre affiché
+    const bcC = baptCycle(c);
+    const frSo = (sx, ok) => { if (!sx || !ok || !(sx.f + sx.s)) return ''; const t = [sx.f ? `${sx.f} frère${sx.f > 1 ? 's' : ''}` : '', sx.s ? `${sx.s} sœur${sx.s > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+      return `<div class="small muted" style="font-weight:400">${t}</div>`; };
     const cell = (a, i) => {
       const v = n(cT.valeurs[a]?.[i.k]), p = pT ? n(pT.valeurs[a]?.[i.k]) : null;
       if (state.edit) return `<td><input type="number" min="0" step="1" data-a="${api.esc(a)}" data-k="${i.k}" value="${v ?? ''}" style="width:72px;padding:4px 6px"></td>`;
       const d13 = (i.k === 'terr' || i.k === 'nonparc') && c.s13?.[a] !== undefined ? c.s13[a] : null;
-      return `<td style="text-align:right;white-space:nowrap"${d13 !== null ? ` title="Repris du S-13 étudié${d13 ? ' le ' + api.esc(new Date(d13 + 'T12:00').toLocaleDateString('fr-FR')) : ''} (onglet Territoires S-13)"` : ''}>${fmt(v)}${d13 !== null ? ' <span class="small muted">S-13</span>' : ''}${state.compare ? delta(v, p) : ''}</td>`;
+      const fs = i.k === 'bapt' && v ? frSo(bcC?.sexe?.[a], bcC?.par?.[a] === v) : '';
+      return `<td style="text-align:right;white-space:nowrap"${d13 !== null ? ` title="Repris du S-13 étudié${d13 ? ' le ' + api.esc(new Date(d13 + 'T12:00').toLocaleDateString('fr-FR')) : ''} (onglet Territoires S-13)"` : ''}>${fmt(v)}${d13 !== null ? ' <span class="small muted">S-13</span>' : ''}${state.compare ? delta(v, p) : ''}${fs}</td>`;
     };
     el.innerHTML = `${header('dashboard')}<div class="page-head"><div><p style="margin:0" class="muted">${api.esc(c.libelle || 'Cycle ' + c.code)}</p></div>
       <div class="row"><select id="cCycle" style="width:auto">${cycles.map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>Cycle ${x.code}</option>`).join('')}</select>
@@ -463,7 +469,7 @@ App.circo = (() => {
         ${S.assemblees.map(a => `<tr><td style="white-space:nowrap">${isGroup(a) ? '<span class="muted">↳ </span>' : ''}<a href="#/circonscription/assemblee/${encodeURIComponent(a)}">${api.esc(a)}</a>${badges(a) ? '<div style="margin-top:2px;white-space:normal">' + badges(a) + '</div>' : ''}</td>${inds.map(i => cell(a, i)).join('')}${terr ? (isGroup(a) ? '<td></td><td></td>' : popTd(a)) : ''}
           ${terr ? '' : `<td class="small muted">${state.edit ? `<input type="text" data-note="${api.esc(a)}" value="${api.esc(c.notes[a] || '')}" style="min-width:200px;padding:4px 6px">` : api.esc(c.notes[a] || '')}</td>`}</tr>`).join('')}
         <tr style="font-weight:700;background:var(--bg)"><td>Total circonscription</td>${inds.map(i => { const cd = state.compare ? commonDelta(c, prev, i.k) : null; const full = tot.$n[i.k] === counted().length;
-          return `<td style="text-align:right;white-space:nowrap">${fmt(totT[i.k])}${cd && cd.d ? `<span class="small" style="color:${cd.d > 0 ? 'var(--ok)' : 'var(--danger)'};margin-left:3px">${cd.d > 0 ? '+' : ''}${fmt(cd.d)}</span>` : ''}${totT[i.k] !== null && totT.$n[i.k] !== counted().length ? `<div class="small muted" style="font-weight:400">${totT.$n[i.k]}/${counted().length}</div>` : ''}</td>`; }).join('')}${terr ? (() => { let h = 0, pr = 0, k = 0; for (const a of counted().filter(x => !isGroup(x))) { const v = popOf(a), q = prOf(a); if (v && q) { h += v; pr += q; k++; } } const r = unPour(h, pr);
+          return `<td style="text-align:right;white-space:nowrap">${fmt(totT[i.k])}${cd && cd.d ? `<span class="small" style="color:${cd.d > 0 ? 'var(--ok)' : 'var(--danger)'};margin-left:3px">${cd.d > 0 ? '+' : ''}${fmt(cd.d)}</span>` : ''}${totT[i.k] !== null && totT.$n[i.k] !== counted().length ? `<div class="small muted" style="font-weight:400">${totT.$n[i.k]}/${counted().length}</div>` : ''}${i.k === 'bapt' && totT[i.k] && bcC ? (() => { const t = Object.values(bcC.sexe || {}).reduce((o, x) => ({f: o.f + x.f, s: o.s + x.s}), {f: 0, s: 0}); return frSo(t, bcC.total === totT[i.k]); })() : ''}</td>`; }).join('')}${terr ? (() => { let h = 0, pr = 0, k = 0; for (const a of counted().filter(x => !isGroup(x))) { const v = popOf(a), q = prOf(a); if (v && q) { h += v; pr += q; k++; } } const r = unPour(h, pr);
             return `<td style="text-align:right;white-space:nowrap">${h ? milliers(h) : ''}${h && k < counted().filter(x => !isGroup(x)).length ? `<div class="small muted" style="font-weight:400">${k} assemblées</div>` : ''}</td><td style="text-align:right;white-space:nowrap">${r ? `1 pour ${milliers(r)}` : ''}</td>`; })() : ''}
           ${terr ? '' : `<td class="small muted" style="font-weight:400">${state.groups ? 'groupes compris' : 'hors groupes'} · écarts calculés sur les assemblées renseignées aux deux cycles</td>`}</tr>
         <tr class="small muted"><td>% des proclamateurs / territoires</td>${inds.map(i => `<td style="text-align:right">${RATIO[i.k] ? (() => { let a = 0, b = 0; for (const x of counted()) { const v = n(c.valeurs[x]?.[i.k]), d = n(c.valeurs[x]?.[RATIO[i.k]]); if (v !== null && d) { a += v; b += d; } } return b ? pct(a, b) : ''; })() : ''}</td>`).join('')}${terr ? '<td></td><td></td>' : '<td></td>'}</tr>
