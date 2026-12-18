@@ -180,7 +180,7 @@ App.reunionPP = (() => {
 
   /* ---------- Import du classeur « Publipostage Réunion PP » ---------- */
   async function importClasseur(R) {
-    const file = await api.pickFile('.xlsm,.xlsx'); if (!file) return false;
+    const file = await api.pickFile('.xlsm,.xlsx,.xls'); if (!file) return false;
     let sheets; try { sheets = await App.files.readXlsx(file); } catch (e) { api.toast('Lecture impossible : ' + e.message, 'error'); return false; }
     const sh = n => sheets.find(s => N(s.name) === N(n));
     const base = sh('Base de données'); if (!base) { api.toast('Onglet « Base de données » introuvable dans ce classeur.', 'error'); return false; }

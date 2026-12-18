@@ -122,7 +122,8 @@ App.esp = (() => {
   async function parseXlsx(file) {
     const sheets = await App.files.readXlsx(file);
     for (const sh of sheets) {
-      const iH = sh.rows.findIndex(r => r.some(c => N(c) === 'nom') && r.some(c => N(c) === 'prenom')); if (iH < 0) continue;
+      // en-tête « Nom » + « Prénom », ou « Nom » seul avec le nom complet (« Alan COLE », liste des élèves de JW Hub)
+      const iH = sh.rows.findIndex(r => r.some(c => N(c) === 'nom') && (r.some(c => N(c) === 'prenom') || r.some(c => /^assemb/.test(N(c))))); if (iH < 0) continue;
       const H = sh.rows[iH].map(N), col = (...k) => H.findIndex(h => k.some(x => h === x || h.startsWith(x)));
       const cNom = col('nom'), cPre = col('prenom'), cFS = col('f s', 'fs', 'civilite', 'f/s'), cTel = col('portable', 'telephone', 'tel'), cMail = col('mail', 'email', 'courriel'), cAsm = col('assemblee'), cId = col('numero', 'identifiant', 'n identification');
       const out = [];
@@ -130,6 +131,15 @@ App.esp = (() => {
         const v = i => i >= 0 ? String(r[i] ?? '').trim() : '';
         if (!v(cNom) && !v(cPre)) continue;
         const fs = v(cFS);
+        if (cPre < 0) {   // nom complet dans une seule colonne : le nom de famille est en capitales (« Alan COLE », « Marie-Anne DE LA RUE »)
+          const w = v(cNom).split(/\s+/).filter(Boolean), up = x => /\p{L}/u.test(x) && x === x.toUpperCase();
+          let i = w.findIndex(up); const debut = i === 0;
+          if (debut) { let j = 0; while (j < w.length && up(w[j])) j++; i = j; }   // « COLE Alan »
+          if (debut && i === w.length && w.length > 1) { w[0] = w[0].charAt(0) + w[0].slice(1).toLowerCase(); i = 1; }   // tout en capitales (« CLÉMENT CASTEL ») : le premier mot est le prénom
+          const toutCap = debut && i === 1 && w.length > 1 && !up(w[0]), nomF = toutCap ? w.slice(1).join(' ') : debut ? w.slice(0, i).join(' ') : i > 0 ? w.slice(i).join(' ') : w.slice(-1).join(' '), pre = toutCap ? w[0] : debut ? w.slice(i).join(' ') : i > 0 ? w.slice(0, i).join(' ') : w.slice(0, -1).join(' ');
+          out.push({civ: /^(s|mme|sœur|soeur)/i.test(fs) ? 'Mme' : /^(f|m|fr)/i.test(fs) ? 'M.' : '', prenom: pre, nom: nomF.toUpperCase(), tel: v(cTel), mail: v(cMail), asmBrut: v(cAsm), ident: ''});
+          continue;
+        }
         out.push({civ: /^(s|mme|sœur|soeur)/i.test(fs) ? 'Mme' : /^(f|m|fr)/i.test(fs) ? 'M.' : '', prenom: v(cPre), nom: v(cNom).toUpperCase(), tel: v(cTel), mail: v(cMail), asmBrut: v(cAsm), ident: cId >= 0 ? v(cId) : ''});
       }
       if (out.length) return out;
@@ -650,9 +660,9 @@ App.registerSkill({
       api.toast('La liste est gardée, chiffrée, dans l’application : vous pouvez supprimer le fichier de votre ordinateur si vous le souhaitez.');
     };
     const importXlsx = async e => {
-      const file = await api.pickFile('.xlsx,.xlsm'); if (!file) return;
+      const file = await api.pickFile('.xlsx,.xlsm,.xls'); if (!file) return;
       let L; try { L = await X.parseXlsx(file); } catch (err) { return api.toast('Lecture impossible : ' + err.message, 'error'); }
-      if (!L.length) return api.toast('Aucune liste (colonnes Nom et Prénom) dans ce classeur.', 'error');
+      if (!L.length) return api.toast('Aucune liste d’élèves (colonne Nom, avec Prénom ou Assemblée) dans ce classeur.', 'error');
       if (!e) e = newE();
       let a = 0, m = 0; for (const o of L) merge(e, o) === 'add' ? a++ : m++;
       exclureFormateurs(e); save(); draw(); api.toast(`${a} élève${a > 1 ? 's' : ''} ajouté${a > 1 ? 's' : ''}, ${m} complété${m > 1 ? 's' : ''} (portable, mail)`);

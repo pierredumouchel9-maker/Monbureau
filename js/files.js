@@ -44,8 +44,92 @@ App.files = (() => {
   const xml = s => new DOMParser().parseFromString(s, 'application/xml');
   const byTag = (node, tag) => [...node.getElementsByTagName(tag)];
 
+  /* Ancien format Excel (.xls, Excel 97-2003) : conteneur OLE puis enregistrements BIFF8.
+     On lit les textes, nombres et résultats de formules de chaque feuille. */
+  function readXlsBytes(buf) {
+    const b = new Uint8Array(buf), dv = new DataView(buf), u16 = o => dv.getUint16(o, true), u32 = o => dv.getUint32(o, true);
+    if (u32(0) !== 0xE011CFD0 || u32(4) !== 0xE11AB1A1) throw new Error('Fichier Excel ancien format illisible.');
+    const ssz = 1 << u16(30), msz = 1 << u16(32), nFat = u32(44), dir0 = u32(48), cutoff = u32(56), mfat0 = u32(60), difat0 = u32(68);
+    const sec = n => 512 + n * ssz, END = 0xFFFFFFFE;
+    const fatSecs = []; for (let i = 0; i < 109 && fatSecs.length < nFat; i++) { const v = u32(76 + i * 4); if (v < END) fatSecs.push(v); }
+    for (let d = difat0, g = 0; d < END && fatSecs.length < nFat && g < 1e5; g++) { const per = ssz / 4 - 1; for (let i = 0; i < per && fatSecs.length < nFat; i++) { const v = u32(sec(d) + i * 4); if (v < END) fatSecs.push(v); } d = u32(sec(d) + per * 4); }
+    const fat = []; for (const fs of fatSecs) for (let i = 0; i < ssz / 4; i++) fat.push(u32(sec(fs) + i * 4));
+    const chain = (st, tab) => { const out = []; for (let s2 = st, g = 0; s2 < END && g < 1e6; g++) { out.push(s2); s2 = tab[s2]; } return out; };
+    const readBig = (st, size) => { const o = new Uint8Array(size); let k = 0; for (const s2 of chain(st, fat)) { const n = Math.min(ssz, size - k); if (n <= 0) break; o.set(b.subarray(sec(s2), sec(s2) + n), k); k += n; } return o; };
+    const dirB = readBig(dir0, chain(dir0, fat).length * ssz), dd = new DataView(dirB.buffer), ents = [];
+    for (let o = 0; o + 128 <= dirB.length; o += 128) { const nl = dd.getUint16(o + 64, true); let name = ''; for (let i = 0; i < Math.max(0, nl / 2 - 1); i++) name += String.fromCharCode(dd.getUint16(o + i * 2, true)); ents.push({name, type: dirB[o + 66], start: dd.getUint32(o + 116, true), size: dd.getUint32(o + 120, true)}); }
+    const root = ents.find(e => e.type === 5), wbE = ents.find(e => e.type === 2 && /^(workbook|book)$/i.test(e.name));
+    if (!wbE) throw new Error('Ce fichier .xls ne contient pas de classeur Excel.');
+    let W;
+    if (wbE.size < cutoff) {   // petit classeur : dans le « mini flux »
+      const ms = readBig(root.start, root.size), mfat = []; for (const s2 of chain(mfat0, fat)) for (let i = 0; i < ssz / 4; i++) mfat.push(u32(sec(s2) + i * 4));
+      W = new Uint8Array(wbE.size); let k = 0; for (const s2 of chain(wbE.start, mfat)) { const n = Math.min(msz, wbE.size - k); if (n <= 0) break; W.set(ms.subarray(s2 * msz, s2 * msz + n), k); k += n; }
+    } else W = readBig(wbE.start, wbE.size);
+    const w = new DataView(W.buffer, W.byteOffset, W.byteLength), wu16 = o => w.getUint16(o, true), wu32 = o => w.getUint32(o, true);
+    const recs = []; for (let o = 0; o + 4 <= W.length;) { const t = wu16(o), l = wu16(o + 2); recs.push({t, o: o + 4, l}); o += 4 + l; }
+    const dec1252 = new TextDecoder('windows-1252');
+    // chaîne BIFF8 qui peut se poursuivre dans des enregistrements CONTINUE (table des textes partagés)
+    function strAt(parts, pos, cch, flags) {
+      let out = '', hi = flags & 1, { i, o } = pos; const rich = flags & 8 ? null : 0, ext = flags & 4;
+      let runs = 0, extLen = 0;
+      if (flags & 8) { runs = wu16(parts[i].o + o); o += 2; }
+      if (ext) { extLen = wu32(parts[i].o + o); o += 4; }
+      while (cch > 0) {
+        if (o >= parts[i].l) { i++; o = 0; hi = W[parts[i].o] & 1; o = 1; }
+        const room = hi ? Math.floor((parts[i].l - o) / 2) : parts[i].l - o, n = Math.min(room, cch), base = parts[i].o + o;
+        if (hi) { for (let k = 0; k < n; k++) out += String.fromCharCode(wu16(base + k * 2)); o += n * 2; }
+        else { out += dec1252.decode(W.subarray(base, base + n)); o += n; }
+        cch -= n;
+      }
+      let skip = runs * 4 + extLen;   // mises en forme et données phonétiques : sautées
+      while (skip > 0) { if (o >= parts[i].l) { i++; o = 0; } const n = Math.min(skip, parts[i].l - o); o += n; skip -= n; }
+      void rich; return {s: out, pos: {i, o}};
+    }
+    const sst = [], sheetsDef = [];
+    for (let r = 0; r < recs.length; r++) {
+      const R = recs[r];
+      if (R.t === 0x85) { const cch = W[R.o + 6], fl = W[R.o + 7]; let name = ''; if (fl & 1) for (let k = 0; k < cch; k++) name += String.fromCharCode(wu16(R.o + 8 + k * 2)); else name = dec1252.decode(W.subarray(R.o + 8, R.o + 8 + cch)); sheetsDef.push({pos: wu32(R.o), type: W[R.o + 5], name}); }
+      if (R.t === 0xFC) {
+        const parts = [R]; for (let q = r + 1; q < recs.length && recs[q].t === 0x3C; q++) parts.push(recs[q]);
+        const n = wu32(R.o + 4); let pos = {i: 0, o: 8};
+        for (let k = 0; k < n; k++) {
+          if (pos.o >= parts[pos.i].l) pos = {i: pos.i + 1, o: 0};
+          const P = parts[pos.i], cch = wu16(P.o + pos.o), fl = W[P.o + pos.o + 2]; pos = {i: pos.i, o: pos.o + 3};
+          const x = strAt(parts, pos, cch, fl); sst.push(x.s); pos = x.pos;
+        }
+      }
+    }
+    const rk = v => { let x; if (v & 2) x = v >> 2; else { const t = new DataView(new ArrayBuffer(8)); t.setUint32(4, v & 0xFFFFFFFC, true); x = t.getFloat64(0, true); } return v & 1 ? x / 100 : x; };
+    const out = [];
+    for (const S of sheetsDef.filter(x => x.type === 0)) {
+      const rows = [], put = (r, c, v) => { (rows[r] ??= [])[c] = v; };
+      let q = recs.findIndex(R => R.o - 4 === S.pos); if (q < 0) continue;
+      for (q++; q < recs.length && recs[q].t !== 0x0A; q++) {
+        const R = recs[q], o = R.o;
+        if (R.t === 0xFD) put(wu16(o), wu16(o + 2), sst[wu32(o + 6)] ?? '');
+        else if (R.t === 0x203) put(wu16(o), wu16(o + 2), w.getFloat64(o + 6, true));
+        else if (R.t === 0x27E) put(wu16(o), wu16(o + 2), rk(wu32(o + 6)));
+        else if (R.t === 0xBD) { const row = wu16(o), c0 = wu16(o + 2), c1 = wu16(o + R.l - 2); for (let c = c0; c <= c1; c++) put(row, c, rk(wu32(o + 4 + (c - c0) * 6 + 2))); }
+        else if (R.t === 0x204) { const cch = wu16(o + 6), fl = W[o + 8]; const x = strAt([R], {i: 0, o: 9}, cch, fl); put(wu16(o), wu16(o + 2), x.s); }
+        else if (R.t === 0x205) { if (!W[o + 7]) put(wu16(o), wu16(o + 2), !!W[o + 6]); }
+        else if (R.t === 0x06) {
+          const row = wu16(o), col = wu16(o + 2);
+          if (wu16(o + 12) === 0xFFFF) { const kind = W[o + 6];
+            if (kind === 0 && recs[q + 1]?.t === 0x207) { const S2 = recs[q + 1], cch = wu16(S2.o), fl = W[S2.o + 2]; put(row, col, strAt([S2], {i: 0, o: 3}, cch, fl).s); }
+            else if (kind === 1) put(row, col, !!W[o + 8]); else put(row, col, ''); }
+          else put(row, col, w.getFloat64(o + 6, true));
+        }
+      }
+      for (let i = 0; i < rows.length; i++) rows[i] = rows[i] || [];
+      out.push({name: S.name, rows: rows.map(r => Array.from(r, x => x ?? ''))});
+    }
+    return out;
+  }
+
   async function readXlsx(file) {
-    const z = await unzip(await file.arrayBuffer());
+    const buf = await file.arrayBuffer();
+    if (new DataView(buf).getUint32(0, true) === 0xE011CFD0) return readXlsBytes(buf);   // .xls (ancien format)
+    const z = await unzip(buf);
     const shared = [];
     const ss = await z.text('xl/sharedStrings.xml');
     if (ss) for (const si of byTag(xml(ss), 'si')) shared.push(byTag(si, 't').map(t => t.textContent).join(''));
@@ -706,7 +790,7 @@ App.files = (() => {
     if (/\.pdf$/i.test(name)) return readPdf(file);
     let sheets;
     if (/\.(csv|tsv)$/i.test(name)) sheets = readCsv(await file.text());
-    else if (/\.xls[xm]$/i.test(name)) sheets = await readXlsx(file);
+    else if (/\.xls[xm]?$/i.test(name)) sheets = await readXlsx(file);
     else if (/\.docx$/i.test(name)) {
       const cells = (await readLayout(file))[0] || [];
       return readItems([cells.map(c => ({x: c.x, y: -c.y, w: Math.min(c.w, c.text.length * 4.5), h: 10, str: c.text, page: 1, bold: false}))], file, 'Word');
@@ -718,7 +802,7 @@ App.files = (() => {
         const items = text.split(/\r?\n/).flatMap((line, li) => { const out = []; const re = /\S+(?: \S+)*/g; let m; while ((m = re.exec(line.replace(/\t/g, '    ')))) out.push({x: m.index * 5, y: -li * 14, w: m[0].length * 4.5, h: 10, str: m[0], page: 1, bold: false}); return out; });
         return readItems([items], file, 'texte');
       }
-    } else throw new Error('Format non pris en charge (utilisez .xlsx, .xlsm, .csv, .pdf, .docx ou .txt).');
+    } else throw new Error('Format non pris en charge (utilisez .xlsx, .xlsm, .xls, .csv, .pdf, .docx ou .txt).');
     // Une liste présentée en blocs dans une seule colonne (nom, adresse, téléphone l'un sous l'autre) : lecture par blocs proposée en plus
     for (const sh of [...sheets]) { try { const r = readBlocs([gridItems(sh.rows)], {name: sheets.length > 1 ? `Feuille « ${sh.name} »` : name}); if (r) { const filled = sh.rows.filter(x => x.some(c => String(c ?? '').trim())), avg = filled.reduce((n, x) => n + x.filter(c => String(c ?? '').trim()).length, 0) / Math.max(1, filled.length); if (avg < 2.5) sheets.unshift(r[0]); else sheets.push(r[0]); } } catch (e) { console.warn('Lecture par blocs', e); } }
     return sheets;
@@ -825,7 +909,7 @@ App.files = (() => {
       }
       return pages;
     }
-    if (/\.xls[xm]$/i.test(name)) {
+    if (/\.xls[xm]?$/i.test(name)) {
       return (await readXlsx(file)).map(sh => sh.rows.flatMap((r, ri) => r.map((v, ci) => ({x: ci * 100, y: ri * 20, w: 95, h: 12, text: String(v ?? '').replace(/\s+/g, ' ').trim()})).filter(c => c.text)));
     }
     if (/\.docx$/i.test(name)) {

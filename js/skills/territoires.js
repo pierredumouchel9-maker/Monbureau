@@ -67,7 +67,7 @@ App.terr = (() => {
     return out.length ? out : lignesPopulation(rows.map(r => r.map(c => String(c ?? '').trim()).filter(Boolean).join(' ')));
   }
   async function lireDoc(blob, name) {
-    if (/\.(xlsx|xlsm|csv)$/i.test(name || '') || /sheet|excel|csv/.test(blob.type || '')) return {leg: await lireTableur(blob, name), villes: {}};
+    if (/\.(xlsx|xlsm|xls|csv)$/i.test(name || '') || /sheet|excel|csv/.test(blob.type || '')) return {leg: await lireTableur(blob, name), villes: {}};
     const pdf = await App.files.openPdf(blob), page = await pdf.getPage(1), L = await lignesPdf(page), villes = {};
     let leg = lireLegende(L); if (!leg.length) leg = lignesPopulation(L.map(l => l.txt));
     if (leg.some(r => r.num)) {
@@ -116,7 +116,7 @@ App.terr = (() => {
   async function lireCommunes(blob, name) {
     const out = {}, add = (asm, c) => { if (!c?.nom || c.nom.length < 2 || /^(commune|communes|total|population|habitants|assembl)/i.test(c.nom)) return; (out[asm] ??= []).some(x => K(x.nom) === K(c.nom)) || out[asm].push(c); };
     let lignes = [];
-    if (/\.(xlsx|xlsm|csv)$/i.test(name || '') || /sheet|excel|csv/.test(blob.type || '')) {
+    if (/\.(xlsx|xlsm|xls|csv)$/i.test(name || '') || /sheet|excel|csv/.test(blob.type || '')) {
       let sheets = /\.csv$/i.test(name || '') ? [{name: '', rows: (await blob.text()).split(/\r?\n/).map(l => l.split(/[;\t]/))}] : await App.files.readXlsx(blob);
       for (const sh of sheets) {
         const H = sh.rows.findIndex(r => r.some(c => /assembl/i.test(String(c ?? ''))) && r.some(c => /commune|ville|localit/i.test(String(c ?? ''))));
@@ -264,7 +264,7 @@ App.registerSkill({
         if (i.dataset.zk === 'communes') z.communesToutes = null;
         App.terr.remplirFiches(); api.save(); home(); });
       api.$('#tDocAdd', el).addEventListener('click', async () => {
-        const file = await api.pickFile('.pdf,application/pdf,image/*,.xlsx,.xlsm,.csv'); if (!file) return;
+        const file = await api.pickFile('.pdf,application/pdf,image/*,.xlsx,.xls,.xlsm,.csv'); if (!file) return;
         await api.docs.add(file, {module: 'territoires', kind: 'circo-doc', titre: file.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ')});
         api.save(); home(); api.toast('Document ajouté : vous pouvez supprimer le fichier de votre ordinateur si vous le souhaitez.');
         try { if (await App.terr.lireDocuments()) { home(); api.toast('Population et communes du territoire lues dans le document.'); } } catch (e) { console.warn(e); } });

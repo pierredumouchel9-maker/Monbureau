@@ -122,7 +122,7 @@ App.circo = (() => {
 
   /* ---------- Import du classeur d'analyse ---------- */
   async function importFlow(onDone) {
-    const file = await api.pickFile('.xlsx,.xlsm'); if (!file) return;
+    const file = await api.pickFile('.xlsx,.xls,.xlsm'); if (!file) return;
     let sheets;
     try { sheets = await App.files.readXlsx(file); } catch (e) { return api.toast('Lecture impossible : ' + e.message, 'error'); }
     const cycles = [], order = [], ccas = {};
@@ -1550,7 +1550,7 @@ App.circo = (() => {
   async function importSuiviFlow(onDone) {
     const S = store();
     if (!S.cycles.length) return api.toast('Importez d’abord les cycles (bouton Importer du tableau de bord).', 'error');
-    const file = await api.pickFile('.xlsx,.xlsm'); if (!file) return;
+    const file = await api.pickFile('.xlsx,.xls,.xlsm'); if (!file) return;
     let sheets; try { sheets = await App.files.readXlsx(file); } catch (e) { return api.toast('Lecture impossible : ' + e.message, 'error'); }
     const plan = []; // {asm, rows:[{nom, prenom, naissance, bapteme, fonction, cycles:{code: parsed}}]}
     for (const sh of sheets) {

@@ -241,7 +241,7 @@ App.registerSkill({
 
     // Import du fichier Excel de travail : une feuille par année (A = n° de semaine, E = itinéraire, F = 1re date, H = vacances, I = remarques, B/C/D = formulaires, J/K = tâche)
     async function importXlsx() {
-      const file = await api.pickFile('.xlsx,.xlsm'); if (!file) return;
+      const file = await api.pickFile('.xlsx,.xls,.xlsm'); if (!file) return;
       let sheets; try { sheets = await App.files.readXlsx(file); } catch (e) { return api.toast('Lecture impossible : ' + e.message, 'error'); }
       const found = [];
       for (const sh of sheets) {
@@ -336,7 +336,7 @@ App.registerSkill({
     }
     // Reprend la lettre au CCA du classeur Publipostage.xlsm (onglet « Lettre_CCA ») comme modèle modifiable
     async function importLettre() {
-      const file = await api.pickFile('.html,.htm,.xlsm,.xlsx'); if (!file) return;
+      const file = await api.pickFile('.html,.htm,.xlsm,.xlsx,.xls'); if (!file) return;
       if (/\.html?$/i.test(file.name)) {   // modèle prêt à l'emploi (mise en forme exacte : couleurs, surlignage, signature…)
         const html = (await file.text()).replace(/<!--[\s\S]*?-->/g, '').trim();
         if (!/<p|<div/i.test(html)) return api.toast('Ce fichier ne contient pas de lettre.', 'error');

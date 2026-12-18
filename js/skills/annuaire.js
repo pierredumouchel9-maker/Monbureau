@@ -451,7 +451,7 @@ App.annuaire = (() => {
 
   async function importFlow(onDone, mode = 'import') {
     const compare = mode === 'compare';
-    const file = await api.pickFile('.xlsx,.xlsm,.csv,.tsv,.pdf,.docx,.txt'); if (!file) return;
+    const file = await api.pickFile('.xlsx,.xls,.xlsm,.csv,.tsv,.pdf,.docx,.txt'); if (!file) return;
     let sheets;
     try { sheets = await App.files.readTable(file); } catch (e) { return api.toast('Lecture impossible : ' + e.message, 'error'); }
     sheets = sheets.filter(s => s.rows.some(r => r.some(c => String(c).trim()))).map(verticalToTable).map(rolesToTable);

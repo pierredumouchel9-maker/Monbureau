@@ -181,7 +181,7 @@ App.ac = (() => {
 
   /* ---------- Classeur « Publipostage Participations » ---------- */
   async function importClasseur(A) {
-    const file = await api.pickFile('.xlsm,.xlsx'); if (!file) return false;
+    const file = await api.pickFile('.xlsm,.xlsx,.xls'); if (!file) return false;
     let sheets; try { sheets = await App.files.readXlsx(file); } catch (e) { api.toast('Lecture impossible : ' + e.message, 'error'); return false; }
     const sh = n => sheets.find(s => N(s.name) === N(n)), base = sh('Base de données'); if (!base) { api.toast('Onglet « Base de données » introuvable.', 'error'); return false; }
     const val = lab => { const r = base.rows.find(r => N(r[0]).startsWith(N(lab))); return r ? String(r.slice(1).find(c => String(c ?? '').trim()) ?? '').trim() : ''; };
