@@ -1369,7 +1369,7 @@ App.circo = (() => {
   // Ligne à surligner : nouveau PNB, baptême, nouveau PP, nouveau PAP, proposition comme ancien ou assistant
   const SIGNALS = ['Nouveau PNB', 'Baptême', 'Réintégration', 'Nouveau PP', 'Nouveau PAP', 'Proposition ancien', 'Proposition assistant'];
   const SIG_ONLY = ['Nouveau PP', 'Nouveau PAP', 'Nouveau PS', 'Arrêt PP', 'Proposition ancien', 'Proposition assistant', 'Sous restrictions', 'Blâme', 'Sans raison'];
-  const SIG_JAUNE = ['Proposition ancien', 'Proposition assistant', 'Sous restrictions', 'Blâme', 'Démission'];   // surlignés en jaune dans le bilan PDF
+  const SIG_JAUNE = ['Proposition ancien', 'Proposition assistant', 'Sous restrictions', 'Blâme', 'Démission', 'Nouveau PP'];   // surlignés en jaune dans le bilan PDF
   const SIG_LABEL = x => x === 'Sans raison' ? 'Surligner sans raison' : x;
   const hasAE = t => /(^|[^A-Za-zÀ-ÿ])AE([^A-Za-zÀ-ÿ]|$)/.test(t || '');
   // Texte du suivi avec « AE » en gras rouge surligné
