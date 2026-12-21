@@ -1789,12 +1789,17 @@ App.circo = (() => {
     };
     api.$('#pAsm', el).addEventListener('change', e => { state.asm = e.target.value; redraw(); });
     api.$('#pCyc', el).addEventListener('change', e => { state.cycle = e.target.value; redraw(); });
-    for (const [id, k] of [['#pPaCamp', 'paCamp'], ['#pPaMem', 'paMem']]) api.$(id, el).addEventListener('change', e => {
+    // champs à flèches (PA campagne, PA Mémorial, mois) : chaque clic sur une flèche est enregistré tout de suite,
+    // mais la page n'est redessinée qu'après une courte pause, en gardant le champ actif et la position à l'écran
+    const plusTard = id => { clearTimeout(state.tNum); state.tNum = setTimeout(() => {
+      const y = window.scrollY, actif = document.activeElement?.id === id.slice(1);
+      redraw(); window.scrollTo(0, y); if (actif) { const i = api.$(id, el); if (i) i.focus({preventScroll: true}); } }, 800); };
+    for (const [id, k] of [['#pPaCamp', 'paCamp'], ['#pPaMem', 'paMem']]) for (const ev of ['input', 'change']) api.$(id, el).addEventListener(ev, e => {
       const v = e.target.value.trim(), vals = c.valeurs[asm] ??= {};
-      if (v === '') delete vals[k]; else vals[k] = Math.max(0, Number(v));
-      api.save(); redraw();
+      if (v === '') delete vals[k]; else if (!Number.isNaN(Number(v))) vals[k] = Math.max(0, Math.round(Number(v))); else return;
+      api.save(); plusTard(id);
     });
-    api.$('#pMois', el).addEventListener('change', e => { const v = Number(e.target.value); c.mois = v >= 1 && v <= 12 ? v : undefined; api.save(); redraw(); });
+    for (const ev of ['input', 'change']) api.$('#pMois', el).addEventListener(ev, e => { const v = Number(e.target.value); if (!e.target.value.trim()) return; c.mois = v >= 1 && v <= 12 ? v : undefined; api.save(); plusTard('#pMois'); });
     api.$('#pQ', el).addEventListener('input', e => { state.q = e.target.value; clearTimeout(state.t); state.t = setTimeout(() => { redraw(); const i = api.$('#pQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300); });
     // filtres cumulables (le menu reste ouvert pendant qu'on coche)
     const setF = (k, on) => { const f = new Set(state.filts || []); on ? f.add(k) : f.delete(k); state.filts = [...f]; state.filt = ''; redraw(); };
