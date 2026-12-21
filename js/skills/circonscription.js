@@ -879,7 +879,7 @@ App.circo = (() => {
       return out;
     });
     // Signalements : lignes surlignées et évolutions depuis le cycle précédent, regroupées par motif
-    const ORDRE = ['Proposition ancien', 'Proposition assistant', 'Sous restrictions', 'Blâme', 'Démission', 'Baptême', 'Nouveau PNB', 'Nouveau PP', 'Nouveau PAP', 'Nouveau PS', 'Arrêt PP', 'AE', 'Radié', 'De nouveau actif', 'Nouvelle IN', 'Emménagement', 'Nouveau dans la liste', 'Déménagement', 'Décédé(e)', 'Surligné'];
+    const ORDRE = ['Proposition ancien', 'Proposition assistant', 'Sous restrictions', 'Blâme', 'Démission', 'Baptême', 'Réintégration', 'Nouveau PNB', 'Nouveau PP', 'Nouveau PAP', 'Nouveau PS', 'Arrêt PP', 'AE', 'Radié', 'De nouveau actif', 'Nouvelle IN', 'Emménagement', 'Nouveau dans la liste', 'Déménagement', 'Décédé(e)', 'Surligné'];
     const sigGroups = {};
     for (const r of allRows) {
       const ps = prevStatut(c, r.p), ev = r.e.evt || autoEvt(ps, r.e.statut);
@@ -1340,10 +1340,10 @@ App.circo = (() => {
   // « NP » : inscrit dans l'annuaire sans être proclamateur ni PNB (un proclamateur est nécessairement baptisé)
   const STATUTS = [{v: '', l: 'Proclamateur'}, {v: 'PNB', l: 'PNB'}, {v: 'IN', l: 'IN'}, {v: 'PP', l: 'PP'}, {v: 'PAP', l: 'PAP'}, {v: 'PS', l: 'PS'}, {v: 'NP', l: 'Non proclamateur'}];
   const ACTIF = st => st === '' || st === 'PP' || st === 'PAP' || st === 'PS' || st === undefined;   // baptisé et actif
-  const EVTS = ['Nouveau dans la liste', 'Emménagement', 'De nouveau actif', 'Devenu inactif', 'Baptisé', 'Nouveau PNB', 'Déménagement', 'Décédé(e)'];
+  const EVTS = ['Nouveau dans la liste', 'Emménagement', 'De nouveau actif', 'Réintégration', 'Devenu inactif', 'Baptisé', 'Nouveau PNB', 'Déménagement', 'Décédé(e)'];
   const DEPARTS = ['Déménagement', 'Décédé(e)'];   // retirés de la liste et de l'annuaire au cycle suivant
   const SHORT = {'Devenu inactif': 'Nouvelle IN', 'Baptisé': 'Baptême'};
-  const EVT_STYLE = {'Nouveau dans la liste': 'ok', 'Emménagement': 'ok', 'De nouveau actif': 'ok', 'Baptisé': 'ok', 'Nouveau PNB': 'ok', 'Devenu inactif': 'warn', 'Déménagement': 'warn', 'Décédé(e)': 'warn'};
+  const EVT_STYLE = {'Nouveau dans la liste': 'ok', 'Emménagement': 'ok', 'De nouveau actif': 'ok', 'Réintégration': 'ok', 'Baptisé': 'ok', 'Nouveau PNB': 'ok', 'Devenu inactif': 'warn', 'Déménagement': 'warn', 'Décédé(e)': 'warn'};
   // Évolution déduite du statut au cycle précédent
   // nouveau cycle : les personnes baptisées depuis le cycle précédent ont « Baptisé » dans Évolution (et ne sont plus PNB)
   function marquerBaptises(c, last) {
@@ -1367,7 +1367,7 @@ App.circo = (() => {
     return '';
   }
   // Ligne à surligner : nouveau PNB, baptême, nouveau PP, nouveau PAP, proposition comme ancien ou assistant
-  const SIGNALS = ['Nouveau PNB', 'Baptême', 'Nouveau PP', 'Nouveau PAP', 'Proposition ancien', 'Proposition assistant'];
+  const SIGNALS = ['Nouveau PNB', 'Baptême', 'Réintégration', 'Nouveau PP', 'Nouveau PAP', 'Proposition ancien', 'Proposition assistant'];
   const SIG_ONLY = ['Nouveau PP', 'Nouveau PAP', 'Nouveau PS', 'Arrêt PP', 'Proposition ancien', 'Proposition assistant', 'Sous restrictions', 'Blâme', 'Sans raison'];
   const SIG_JAUNE = ['Proposition ancien', 'Proposition assistant', 'Sous restrictions', 'Blâme', 'Démission'];   // surlignés en jaune dans le bilan PDF
   const SIG_LABEL = x => x === 'Sans raison' ? 'Surligner sans raison' : x;
@@ -1396,6 +1396,7 @@ App.circo = (() => {
     // un proclamateur est baptisé : il ne peut pas « redevenir » PNB, seul un non-proclamateur devient PNB
     if (evt === 'Nouveau PNB' || (prevSt === 'NP' && st === 'PNB')) return 'Nouveau PNB';
     if (evt === 'Baptisé') return 'Baptême';
+    if (evt === 'Réintégration') return 'Réintégration';   // réintégré : ligne surlignée
     if (prevSt !== undefined && prevSt !== 'PP' && st === 'PP') return 'Nouveau PP';
     if (prevSt !== undefined && prevSt !== 'PAP' && st === 'PAP') return 'Nouveau PAP';
     if (prevSt !== undefined && prevSt !== 'PS' && st === 'PS') return 'Nouveau PS';
@@ -1424,7 +1425,7 @@ App.circo = (() => {
   }
   // Dernière fiche enregistrée avant le cycle c (on remonte les cycles : un statut non retouché se prolonge)
   // Parti (déménagement, décès) lors d'un cycle précédent, sans retour noté depuis : ne figure plus dans les cycles suivants
-  const RETOURS = ['Emménagement', 'Nouveau dans la liste', 'De nouveau actif'];
+  const RETOURS = ['Emménagement', 'Nouveau dans la liste', 'De nouveau actif', 'Réintégration'];
   function partiAvant(c, p) {
     if (RETOURS.includes(store().suivi?.[c.id]?.[p.id]?.evt)) return null;
     for (const x of sortedCycles().filter(y => y.code < c.code).reverse()) {
@@ -1535,6 +1536,7 @@ App.circo = (() => {
       else if (/^(nvelle|nv|nouvelle?|nouveau)pnb/.test(u)) { out.statut = 'PNB'; out.evt = 'Nouveau PNB'; }
       else if (/pnb/.test(u)) out.statut = 'PNB';
       else if (/bapt/.test(u)) out.evt = 'Baptisé';
+      else if (/reintegr/.test(u)) out.evt = 'Réintégration';
       else if (/emmenag|arrivee/.test(u)) out.evt = 'Emménagement';
       else if (/(nvelle|nv|nouvelle?|nouveau)pap/.test(u)) { out.statut = 'PAP'; out.signal = 'Nouveau PAP'; }
       else if (/pap/.test(u)) out.statut = 'PAP';
@@ -1706,7 +1708,7 @@ App.circo = (() => {
             + stat('IR', live.filter(r => r.e.ir > 0).length, sum('ir') > live.filter(r => r.e.ir > 0).length ? `<span class="muted">${sum('ir')} fois au total</span>` : '')
             + stat('IN', cnt('IN'), nouv(evtCount('Devenu inactif'), 'nouveau(x)'));
         })()}
-        ${stat('De nouveau actifs', evtCount('De nouveau actif'))}${departs.length ? stat('Départs (non comptés)', departs.length, [['Déménagement', 'déménagement(s)'], ['Décédé(e)', 'décès']].map(([k, l]) => { const n2 = departs.filter(r => r.e.evt === k).length; return n2 ? `${n2} ${l}` : ''; }).filter(Boolean).join('<br>')) : ''}${stat('Emménagements', evtCount('Emménagement'))}${stat('Nouveaux dans la liste', evtCount('Nouveau dans la liste'))}${stat('À signaler', rows.filter(r => sigOf(r)).length, '<span style="background:#ffe866;padding:0 4px;border-radius:3px">lignes surlignées</span>')}
+        ${stat('De nouveau actifs', evtCount('De nouveau actif'))}${evtCount('Réintégration') ? stat('Réintégrations', evtCount('Réintégration')) : ''}${departs.length ? stat('Départs (non comptés)', departs.length, [['Déménagement', 'déménagement(s)'], ['Décédé(e)', 'décès']].map(([k, l]) => { const n2 = departs.filter(r => r.e.evt === k).length; return n2 ? `${n2} ${l}` : ''; }).filter(Boolean).join('<br>')) : ''}${stat('Emménagements', evtCount('Emménagement'))}${stat('Nouveaux dans la liste', evtCount('Nouveau dans la liste'))}${stat('À signaler', rows.filter(r => sigOf(r)).length, '<span style="background:#ffe866;padding:0 4px;border-radius:3px">lignes surlignées</span>')}
         ${(() => { const pv = live.filter(r => ACTIF(r.e.statut) || r.e.statut === 'PNB'), h = popOf(asm), pr = pv.filter(r => r.e.s21).length || pv.length || n(c.valeurs[asm]?.procl), r = unPour(h, pr);
           return stat('Population', h ? milliers(h) : '—', h ? (r ? `1 proclamateur pour ${milliers(r)} habitants` : '') : '<span class="muted">à saisir dans Territoires S-13</span>'); })()}
       </div>
