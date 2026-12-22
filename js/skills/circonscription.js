@@ -1380,6 +1380,12 @@ App.circo = (() => {
     for (const x of sortedCycles()) { if (x.code > c.code) break; const f = fonctionAt(x, p); if (f === 'Radié') { if (!first) first = x.code; } else if (f !== undefined) first = ''; }
     return first;
   }
+  // Visite pastorale : notée dans le suivi du cycle (date) ; dans les cycles suivants, la dernière visite est rappelée
+  function visitePrec(c, p) {
+    for (const x of sortedCycles().filter(y => y.code < c.code).reverse()) { const v = store().suivi?.[x.id]?.[p.id]?.vp; if (v) return {code: x.code, date: v === true ? '' : v}; }
+    return null;
+  }
+  const dateFr = d => d ? new Date(d + 'T12:00').toLocaleDateString('fr-FR') : '';
   // Toutes les raisons de surligner une ligne pour le cycle c
   function sigList(c, p, e, ps, ev) {
     if (e.signal === 'Aucun') return [];
@@ -1620,7 +1626,7 @@ App.circo = (() => {
   const PF = [
     {g: 'Statut', items: [['ACTIF', 'Actifs'], ['PNB', 'PNB'], ['IN', 'IN'], ['PP', 'PP'], ['PAP', 'PAP'], ['PS', 'PS'], ['NP', 'Non proclamateurs']]},
     {g: 'Fonction', items: [['Ancien', 'Anciens'], ['Assistant', 'Assistants']]},
-    {g: 'Suivi', items: [['EVT', 'Avec une évolution'], ['SIG', 'Lignes surlignées'], ['S21', 'S-21 non pointées']]}];
+    {g: 'Suivi', items: [['EVT', 'Avec une évolution'], ['SIG', 'Lignes surlignées'], ['S21', 'S-21 non pointées'], ['VP', 'Visite pastorale ce cycle'], ['VPP', 'Déjà visités (cycles précédents)'], ['VPN', 'Jamais visités']]}];
   const PF_GROUP = k => PF.find(x => x.items.some(i => i[0] === k))?.g || 'Statut';
   const PF_LIB = k => PF.flatMap(x => x.items).find(i => i[0] === k)?.[1] || k;
 
@@ -1646,7 +1652,7 @@ App.circo = (() => {
     // filtres cumulables : dans un même groupe = « ou », entre groupes = « et »
     if (state.filt && !state.filts) state.filts = [state.filt];
     const fset = new Set(state.filts || []);
-    const hit = ({p, e}, k) => k === 'Ancien' || k === 'Assistant' ? (fonctionAt(c, p) ?? p.fonction) === k : k === 'ACTIF' ? ACTIF(e.statut) : k === 'EVT' ? !!(e.evt || autoEvt(prevStatut(c, p), e.statut)) : k === 'SIG' ? !!sigOf({p, e}) : k === 'S21' ? !e.s21 && !DEPARTS.includes(e.evt) && (ACTIF(e.statut) || e.statut === 'PNB') : e.statut === k;
+    const hit = ({p, e}, k) => k === 'Ancien' || k === 'Assistant' ? (fonctionAt(c, p) ?? p.fonction) === k : k === 'ACTIF' ? ACTIF(e.statut) : k === 'EVT' ? !!(e.evt || autoEvt(prevStatut(c, p), e.statut)) : k === 'SIG' ? !!sigOf({p, e}) : k === 'S21' ? !e.s21 && !DEPARTS.includes(e.evt) && (ACTIF(e.statut) || e.statut === 'PNB') : k === 'VP' ? !!e.vp : k === 'VPP' ? !e.vp && !!visitePrec(c, p) : k === 'VPN' ? !e.vp && !visitePrec(c, p) : e.statut === k;
     const fgroups = {}; for (const k of fset) (fgroups[PF_GROUP(k)] ??= []).push(k);
     const shown = rows.filter(r => Object.values(fgroups).every(ks => ks.some(k => hit(r, k))))
       .filter(({p, e}) => true
@@ -1753,6 +1759,9 @@ App.circo = (() => {
                 <option value="">${auto ? 'Épouse : ' + api.esc(sp.prenom || '') + ' (auto)' : 'Épouse : —'}</option>
                 ${cands.map(q => `<option value="${q.id}" ${p.epouse === q.id ? 'selected' : ''}>Épouse : ${api.esc((q.prenom || '') + ' ' + (q.nom || '').toUpperCase())}</option>`).join('')}
                 <option value="aucune" ${p.epouse === 'aucune' ? 'selected' : ''}>Pas d’épouse</option></select></div>`; })() : ''}
+            ${(() => { const vp = e.vp, pr = vp ? null : visitePrec(c, p);
+              return `<div class="row small" style="gap:6px;margin-top:4px;flex-wrap:wrap;align-items:center;max-width:220px"><label class="row" style="gap:4px;cursor:pointer" title="Visite pastorale faite pendant ce cycle"><input type="checkbox" data-f="vp" ${vp ? 'checked' : ''}> Visite pastorale</label>${vp ? `<input type="date" data-f="vpdate" value="${vp === true ? '' : api.esc(vp)}" style="width:auto;padding:1px 4px;font-size:12px">` : ''}
+                ${pr ? `<span class="pill" style="background:#e7f1fb;color:#1f4e79" title="Visite pastorale déjà faite : à refaire seulement si nécessaire">déjà visité en ${api.esc(pr.code)}${pr.date ? ' (' + dateFr(pr.date) + ')' : ''}</span>` : ''}</div>`; })()}
             <div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:3px;max-width:190px">${(p.resp || []).map(r => `<span class="pill" style="background:#fff;color:#1f2328;padding:0 6px">${api.esc(r)} <a href="#" data-delresp="${api.esc(r)}" title="Retirer" style="color:#c00;text-decoration:none">×</a></span>`).join('')}
             ${RESPS.some(r => !(p.resp || []).includes(r)) ? `<select data-f="resp" style="width:auto;padding:2px 4px;font-size:12px"><option value="">+ responsabilité</option>${RESPS.filter(r => !(p.resp || []).includes(r)).map(r => `<option>${r}</option>`).join('')}</select>` : ''}</div></div></td>
           <td><select data-f="statut" style="width:auto;padding:4px 6px">${STATUTS.map(s => `<option value="${s.v}" ${e.statut === s.v ? 'selected' : ''}>${s.v === 'NP' ? 'Non procl.' : s.v || 'Proclamateur'}</option>`).join('')}</select></td>
@@ -1843,6 +1852,8 @@ App.circo = (() => {
         api.save();
       }
       else if (t.dataset.f === 's21') { setEntry(c, p, 's21', t.checked ? true : ''); redraw(); return; }
+      else if (t.dataset.f === 'vp') { setEntry(c, p, 'vp', t.checked ? new Date().toISOString().slice(0, 10) : ''); redraw(); return; }
+      else if (t.dataset.f === 'vpdate') { setEntry(c, p, 'vp', t.value || true); return; }
       else if (t.dataset.f === 'epouse') { if (t.value) p.epouse = t.value; else delete p.epouse; api.save(); redraw(); return; }
       else if (t.dataset.f === 'resp') { if (t.value) { p.resp = [...(p.resp || []), t.value]; api.save(); } redraw(); return; }
       else if (t.dataset.f === 'mix') {
