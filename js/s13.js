@@ -59,7 +59,8 @@ App.s13 = (() => {
   // le nom de l'attributaire est juste au-dessus du n°, les dates « attribué le / entièrement parcouru le » juste en dessous.
   const ID_RE = /^(?:[A-Za-zÀ-ÿ]{1,15}\d{0,3}[.\s_-]?)?\d{1,4}[A-Za-z]?(?:[\s-][A-Za-z0-9]{1,3}){0,2}$/;   // 12, C-11, 3A, Hubert.01, CAM1-1-N…
   // n° en tête de case, parfois collé à la première date (« T-61-N 2026/04/02 »)
-  const idTxt = c => { const t = c.text.trim(); if (ID_RE.test(t) && !datesIn(t).length) return t; const m = /^(\S+)\s+\d/.exec(t); return m && ID_RE.test(m[1]) && !datesIn(m[1]).length && datesIn(t).length ? m[1] : null; };
+  // « - 1 », « -1 », « 1 - » (relevé Territory Helper) : le tiret n'est pas le n°
+  const idTxt = c => { const t = c.text.trim().replace(/^[-–]\s*(?=\d)/, '').replace(/(\d)\s*[-–]$/, '$1'); if (ID_RE.test(t) && !datesIn(t).length) return t; const m = /^(\S+)\s+\d/.exec(t); return m && ID_RE.test(m[1]) && !datesIn(m[1]).length && datesIn(t).length ? m[1] : null; };
   function rows(pages) {
     const terr = [];
     pages.forEach((cells, pg) => {
@@ -82,7 +83,9 @@ App.s13 = (() => {
       const gap = ids.length > 1 ? (ids.at(-1).y - ids[0].y) / (ids.length - 1) : 30;
       const bands = ids.map((c, k) => ({c, lo: k ? (ids[k - 1].y + c.y) / 2 : c.y - gap / 2, hi: k + 1 < ids.length ? (c.y + ids[k + 1].y) / 2 : c.y + gap / 2, dates: []}));
       for (const c of dated) { const b = bands.find(b => c.y >= b.lo && c.y < b.hi) || (c.y < bands[0].lo ? bands[0] : null); if (b) b.dates.push(...datesIn(c.text)); }
-      for (const b of bands) terr.push({id: title ? `${title} ${idTxt(b.c)}` : idTxt(b.c), dates: b.dates, page: pg + 1});
+      const vus = {};
+      for (const b of bands) { let n = idTxt(b.c); if (vus[n]) n += ' (' + (++vus[n]) + ')'; else vus[n] = 1;   // même n° deux fois sur la page (deux séries)
+        terr.push({id: title ? `${title} ${n}` : n, dates: b.dates, page: pg + 1}); }
     });
     return terr;
   }
