@@ -191,7 +191,7 @@ App.registerSkill({
             return `${sep ? `<tr class="cyc-sep"><td colspan="11" style="background:#1f3f66;color:#fff;font-weight:600;padding:6px 10px;${i ? 'border-top:4px solid #fff' : ''}">Cycle ${api.esc(cycleName(A, h))} — ${h === 'A' ? 'septembre à février' : 'mars à août'}</td></tr>` : ''}<tr data-i="${i}" style="background:${bg};${now ? 'outline:2px solid var(--accent,#2f6fd6);' : ''}${late ? 'box-shadow:inset 5px 0 0 #d43131;' : ''}"${late ? ` title="À envoyer : ${[!r.s302 && 'S-302', !r.cour && 'lettre aux anciens'].filter(Boolean).join(', ')}"` : ''}>
               <td><strong>${w.n}</strong></td><td class="small" style="white-space:nowrap">${dd(w.s)} – ${dd(w.e)}</td>
               <td><input list="iList" data-f="libelle" value="${api.esc(r.libelle)}" style="width:100%;font-weight:${TXT[r.type] ? 700 : isV(r.type) ? 600 : 400};${TXT[r.type] ? `color:${TXT[r.type]}` : ''}">${isV(r.type) && !r.asm ? '<div class="small" style="color:var(--danger,#c00)">assemblée non reconnue</div>' : ''}</td>
-              <td><select data-f="type" style="min-width:140px">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}"${r.type === k ? ' selected' : ''}>${v.l}</option>`).join('')}</select>${precis(r) ? `<div class="row small" style="gap:4px;margin-top:3px;flex-wrap:nowrap" title="${precis(r)}"><span class="muted">${r.type === 'ar' ? '1er jour' : isEMR(r) ? 'Du' : r.type === 'reunpp' ? 'Date' : 'Jour'}</span><input type="date" data-f="jour" value="${r.jour || (r.type === 'reunpp' ? reunPPDe(w) : '')}" min="${iso(add(w.s, -1))}" max="${iso(w.e)}" style="padding:2px 4px;width:auto">${isEMR(r) ? `<span class="muted">au</span><input type="date" data-f="jourFin" value="${r.jourFin || ''}" min="${iso(add(w.s, -1))}" max="${iso(w.e)}" style="padding:2px 4px;width:auto" title="Dernier jour de l’école (vide = un seul jour)">` : ''}</div>${isEMR(r) ? `<div class="small muted">${emrLib(r)}</div>` : ''}${r.type === 'reunpp' ? `<div class="row small" style="gap:4px;margin-top:3px;flex-wrap:nowrap"><span class="muted">Accueil</span><input list="iAsmL" data-f="accueil" value="${api.esc(r.accueil || '')}" placeholder="assemblée d’accueil" title="Assemblée qui accueille la réunion" style="padding:2px 4px;width:150px"></div>` : ''}` : ''}</td>
+              <td><select data-f="type" style="min-width:140px">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}"${r.type === k ? ' selected' : ''}>${v.l}</option>`).join('')}</select>${precis(r) ? `<div class="row small" style="gap:4px;margin-top:3px;flex-wrap:nowrap" title="${precis(r)}"><span class="muted">${r.type === 'ar' ? '1er jour' : isEMR(r) ? 'Du' : r.type === 'reunpp' ? 'Date' : 'Jour'}</span><input type="date" data-f="jour" value="${r.jour || (r.type === 'reunpp' ? reunPPDe(w) : '')}" min="${iso(add(w.s, -1))}" max="${iso(w.e)}" style="padding:2px 4px;width:auto">${isEMR(r) ? `<span class="muted">au</span><input type="date" data-f="jourFin" value="${r.jourFin || ''}" min="${iso(add(w.s, -1))}" max="${iso(w.e)}" style="padding:2px 4px;width:auto" title="Dernier jour de l’école (vide = un seul jour)">` : ''}</div>${isEMR(r) ? `<div class="small muted">${emrLib(r)}</div>` : ''}${r.type === 'reunpp' ? `<div class="row small" style="gap:4px;margin-top:3px;flex-wrap:nowrap"><span class="muted">Accueil</span><input list="iAsmL" data-f="accueil" value="${api.esc(r.accueil || '')}" placeholder="assemblée d’accueil" title="Assemblée qui accueille la réunion" style="padding:2px 4px;width:150px"></div><div class="row small" style="gap:4px;margin-top:3px;flex-wrap:nowrap"><span class="muted">Lieu</span><input data-f="lieu" value="${api.esc(r.lieu ?? reunPP(w)?.lieu ?? '')}" placeholder="salle, ville" title="Lieu de la réunion" style="padding:2px 4px;width:162px"></div>` : ''}` : ''}</td>
               <td><input data-f="note" value="${api.esc(r.note || '')}" style="width:100%"></td>
               <td><input data-f="zone" value="${api.esc(r.zone || '')}" title="${api.esc(r.vacNom || '')}" style="width:110px"></td>
               ${['s302', 'jw', 'cour'].map(k => `<td style="text-align:center;white-space:nowrap"><input type="checkbox" data-c="${k}"${r[k] ? ' checked' : ''}${k !== 'jw' && isV(r.type) ? ` title="À envoyer au plus tard le ${App.itineraire.limite(w.s, k).toLocaleDateString('fr-FR')}"` : ''}>${k !== 'jw' && isV(r.type) ? `<button class="btn" data-doc="${k}" title="${k === 's302' ? 'Préparer le S-302' : 'Préparer la lettre au CCA'}" style="padding:2px 6px;margin-left:3px">📄</button>${k === 'cour' && r.logement === false ? '<div class="small muted">sans logement</div>' : ''}${late && k !== 'jw' && !r[k] ? '<div class="small" style="color:#d43131;font-weight:600">à envoyer</div>' : ''}` : ''}</td>`).join('')}
@@ -538,7 +538,8 @@ App.registerSkill({
     // « EMR RC » (école pour les responsables de circonscription), « EMR anciens », « EMR assistants »
     const emrLib = r => { const t = api.norm(`${r.libelle} ${r.note}`); return /\brc\b|responsables? de circonscription/.test(t) ? 'EMR RC' : /assistant/.test(t) ? 'EMR assistants' : /ancien/.test(t) ? 'EMR anciens' : 'EMR'; };
     // date de la réunion enregistrée dans le module Réunion des pionniers, si elle tombe dans la semaine
-    const reunPPDe = w => (api.data.modules?.reunionpp?.reunions || []).map(x => x.date).filter(Boolean).find(d => D(d) >= add(w.s, -1) && D(d) <= w.e) || '';
+    const reunPP = w => (api.data.modules?.reunionpp?.reunions || []).find(x => x.date && D(x.date) >= add(w.s, -1) && D(x.date) <= w.e);
+    const reunPPDe = w => reunPP(w)?.date || '';
     const precis = r => JOUR1[r.type] || (isEMR(r) ? 'Jour(s) de l’école du ministère du Royaume (par défaut repris du module EMR, sinon le samedi)' : '');
     // jours de formation EMR : dates des sessions du module École du ministère du Royaume tombant dans la semaine
     function joursEMR(r, w) {
@@ -575,11 +576,11 @@ App.registerSkill({
         // Mémorial et EMR : la semaine est une semaine pionniers (bloc « Semaine PP ») ; le ou les jours restent en rouge gras
         if (r.type === 'memorial' || isEMR(r)) { for (const d of joursPrecis(r, w)) dayRed[iso(d)] = true;
           for (let k = 0; k <= 5; k++) byDay[iso(add(w.s, k))] = {r, key: A.id + ':' + i, pp: true}; return; }
-        if (precis(r)) { for (const d of joursPrecis(r, w)) dayEv[iso(d)] = r; return; }
+        if (precis(r)) { for (const d of joursPrecis(r, w)) dayEv[iso(d)] = r.type === 'reunpp' ? {...r, w} : r; return; }
         // école des pionniers : du lundi au samedi ; les autres semaines : du mardi au dimanche
         const [k0, k1] = isESP(r) ? [-1, 4] : [0, 5];
         for (let k = k0; k <= k1; k++) byDay[iso(add(w.s, k))] = {r, key: A.id + ':' + i}; });
-      const label = r => { if (r.type === 'reunpp') return 'Réunion PP/PS' + (r.accueil ? ' – ' + r.accueil : ''); const t = isV(r.type) && r.asm ? r.asm : String(r.libelle || '').split(/\s[*(]|\s-\s|\s\d+\s*min/)[0]; return t.trim(); };
+      const label = r => { if (r.type === 'reunpp') return ['Réunion annuelle avec les PP/PS', r.accueil, r.lieu ?? (r.w ? reunPP(r.w)?.lieu : '')].filter(Boolean).join(' – '); const t = isV(r.type) && r.asm ? r.asm : String(r.libelle || '').split(/\s[*(]|\s-\s|\s\d+\s*min/)[0]; return t.trim(); };
       // Mémorial à sa date, même sans ligne dans l'itinéraire
       { const dm = memorialDe(Y); if (dm) { dayRed[dm] = true; if (!dayEv[dm] && !byDay[dm]) dayEv[dm] = {type: 'memorial', libelle: 'MÉMORIAL'}; } }
       // vacances scolaires (zones A, B, C) : site de l'Éducation nationale, sinon les périodes déjà gardées
@@ -592,24 +593,38 @@ App.registerSkill({
       const top = H - M - 34, headH = 16, colW = (W - 2 * M) / 12, dayW = colW * .46, evW = colW - dayW, rowH = (top - headH - M - 16) / 31;
       const fit = (t, f, z, w) => { t = T(t); while (t.length > 1 && f.widthOfTextAtSize(t, z) > w) t = t.slice(0, -1); return t; };
       const wrap = (t, f, z, w) => { const out = []; let cur = ''; for (const word of T(t).split(/\s+/)) { const n = cur ? cur + ' ' + word : word; if (f.widthOfTextAtSize(n, z) <= w) cur = n; else { if (cur) out.push(cur); cur = f.widthOfTextAtSize(word, z) <= w ? word : fit(word, f, z, w); } } if (cur) out.push(cur); return out; };
+      // texte écrit en entier, sur plusieurs lignes si besoin (taille réduite jusqu'à ce que tout tienne dans la hauteur)
+      const bloc = (t, f, zMax, w, h) => { let z = zMax;
+        while (z > 3 && T(t).split(/\s+/).some(w2 => f.widthOfTextAtSize(w2, z) > w)) z -= .2;
+        let l = wrap(t, f, z, w); while (l.length * z * 1.12 > h - 1 && z > 3) { z -= .2; l = wrap(t, f, z, w); } return {z, l}; };
       for (let m = 0; m < 12; m++) {
         const x0 = M + m * colW, nd = new Date(Y, m + 1, 0).getDate();
         page.drawRectangle({x: x0, y: top - headH, width: colW, height: headH, color: headBg, borderColor: grid, borderWidth: .6});
         const mt = T(MOIS[m]); page.drawText(mt, {x: x0 + (colW - B.widthOfTextAtSize(mt, 7.5)) / 2, y: top - headH + 5, size: 7.5, font: B, color: ink});
         // jours
+        const tard = [];
         for (let d = 1; d <= nd; d++) {
           const dt = new Date(Y, m, d), k = iso(dt), y0 = top - headH - d * rowH, wd = dt.getDay(), ev = dayEv[k], fer = F[k], blk = byDay[k];
           if (wd === 0 || wd === 6) { page.drawRectangle({x: x0, y: y0, width: dayW, height: rowH, color: we}); if (!blk) page.drawRectangle({x: x0 + dayW, y: y0, width: evW, height: rowH, color: we}); }
           const fz = Math.min(6.6, rowH * .5);
           ['A', 'B', 'C'].forEach((z, zi) => { if (VAC.some(p => p.zone === z && dt >= p.s && dt < p.e)) page.drawRectangle({x: x0 + .7 + zi * 1.9, y: y0, width: 1.3, height: rowH, color: ZC[z]}); });
           page.drawText(T(`${JOURS[wd]} ${String(d).padStart(2, '0')}`), {x: x0 + 5.8, y: y0 + (rowH - fz) / 2 + 1, size: fz, font: fer || ev || dayRed[k] ? B : R, color: fer || ev || dayRed[k] ? red : ink});
-          if (ev && !blk) { let t = label(ev); if (B.widthOfTextAtSize(T(t), 4.4) > evW - 3) t = t.replace(/assembl[ée]e\s+r[ée]gionale/i, 'AR').replace(/assembl[ée]e\s+de\s+circonscription/i, 'AC'); let z = 6; while (z > 3.8 && B.widthOfTextAtSize(T(t), z) > evW - 3) z -= .2; page.drawText(fit(t, B, z, evW - 3), {x: x0 + dayW + 2, y: y0 + (rowH - z) / 2 + 1, size: z, font: B, color: red}); }
+          // hauteur disponible : la case du jour, plus les jours suivants libres (au plus 2) si le texte ne tient pas
+          const libre = j => { if (j > nd) return false; const k2 = iso(new Date(Y, m, j)); return !dayEv[k2] && !byDay[k2] && !F[k2]; };
+          const ecrire = (t, f, z0, wMax, color) => {
+            // la case du jour, puis jusqu'à 2 jours suivants libres si le texte n'y tient pas lisiblement (le lundi, place pour le n° de semaine)
+            let n = 0, w1 = wMax, fit1 = bloc(t, f, z0, w1, rowH);
+            while (n < 2 && fit1.z < 4.4 && libre(d + n + 1)) { n++; if (new Date(Y, m, d + n).getDay() === 1) w1 = Math.min(w1, evW - 11); fit1 = bloc(t, f, z0, w1, rowH * (n + 1)); }
+            const {z, l} = fit1, lh = z * 1.12, y1 = y0 + rowH - (rowH - Math.min(rowH, l.length * lh)) / 2 - z * .85;
+            tard.push(() => l.forEach((ln, i) => page.drawText(ln, {x: x0 + dayW + 2, y: y1 - i * lh, size: z, font: f, color}))); };   // écrit après les cases : peut déborder sur les jours libres suivants
+          if (ev && !blk) { let t = label(ev); if (B.widthOfTextAtSize(T(t), 4.4) > evW - 3) t = t.replace(/assembl[ée]e\s+r[ée]gionale/i, 'AR').replace(/assembl[ée]e\s+de\s+circonscription/i, 'AC'); ecrire(t, B, 6, evW - 3, red); }
           else if (!blk) {
-            if (fer) page.drawText(fit(fer, R, 4.6, evW - (wd === 1 ? 11 : 3)), {x: x0 + dayW + 2, y: y0 + (rowH - 4.6) / 2 + 1, size: 4.6, font: R, color: mute});
+            if (fer) ecrire(fer, R, 4.8, evW - (wd === 1 ? 11 : 3), mute);
             if (wd === 1) { const n = String(isoWeek(dt)); page.drawText(n, {x: x0 + colW - 2 - R.widthOfTextAtSize(n, 5.2), y: y0 + (rowH - 5.2) / 2 + 1, size: 5.2, font: R, color: mute}); }
           }
           page.drawLine({start: {x: x0, y: y0}, end: {x: x0 + colW, y: y0}, thickness: .25, color: grid});
         }
+        tard.forEach(f => f());
         // blocs des semaines (coupés au changement de mois)
         let d = 1;
         while (d <= nd) {
@@ -618,12 +633,12 @@ App.registerSkill({
           const [bg, fg] = b.pp ? CAL.pp : isPrep(b.r) ? ['#bdd7ee', '#1f3f66'] : CAL[b.r.type] || CAL.autre, yTop = top - headH - (d - 1) * rowH, h = (e - d + 1) * rowH;
           page.drawRectangle({x: x0 + dayW, y: yTop - h, width: evW, height: h, color: hex(bg), borderColor: grid, borderWidth: .5});
           const txt = b.pp ? 'Semaine PP' : label(b.r), extra = b.r.type === 'src' ? [b.r.note, b.r.tache].map(v => String(v || '').trim()).filter(Boolean).join(' · ') : ''; let z = 6.2;
-          while (z > 3.6 && T(txt).split(/\s+/).some(w2 => B.widthOfTextAtSize(w2, z) > evW - 3)) z -= .2;   // le mot le plus long tient sur la largeur
+          while (z > 3 && T(txt).split(/\s+/).some(w2 => B.widthOfTextAtSize(w2, z) > evW - 3)) z -= .2;   // le mot le plus long tient sur la largeur
           let lines = wrap(txt, B, z, evW - 3);
-          while (lines.length * z * 1.15 > h - 2 && z > 3.6) { z -= .2; lines = wrap(txt, B, z, evW - 3); }
+          while (lines.length * z * 1.15 > h - 2 && z > 3) { z -= .2; lines = wrap(txt, B, z, evW - 3); }
           lines = lines.slice(0, Math.max(1, Math.floor((h - 2) / (z * 1.15))));
           // visite SRC : raison et nom du SRC (remarque, tâche) en petit sous le nom
-          let xl = []; const z2 = Math.min(4.8, z * .85);
+          let xl = []; let z2 = Math.min(4.8, z * .85);
           if (b.pp) {
             // « EMR » ou « MÉMORIAL » en rouge gras en face du ou des jours concernés ; « Semaine PP » dans la partie libre du bloc
             const ev2 = b.r.type === 'memorial' ? 'MÉMORIAL' : emrLib(b.r), rows = [];
@@ -637,7 +652,9 @@ App.registerSkill({
               while (ll.length * z3 * 1.15 > hh - 2 && z3 > 3.6) { z3 -= .2; ll = wrap('Semaine PP', B, z3, evW - 3); }
               if (ll.length * z3 * 1.15 <= hh) { const y1 = top2 - hh / 2 + (ll.length * z3 * 1.15) / 2 - z3; ll.forEach((l, jj) => page.drawText(l, {x: x0 + dayW + (evW - B.widthOfTextAtSize(l, z3)) / 2, y: y1 - jj * z3 * 1.15 + 1, size: z3, font: B, color: hex(fg)})); } }
             d = e + 1; continue; }
-          if (extra) { xl = wrap(extra, R, z2, evW - 3); const room = Math.floor((h - 2 - lines.length * z * 1.15) / (z2 * 1.15)); xl = xl.slice(0, Math.max(0, room)); }
+          if (extra) { const room = () => h - 2 - lines.length * z * 1.15; xl = wrap(extra, R, z2, evW - 3);   // remarque écrite en entier, plus petit si besoin
+            while (xl.length * z2 * 1.15 > room() && z2 > 2.8) { z2 -= .2; xl = wrap(extra, R, z2, evW - 3); }
+            xl = xl.slice(0, Math.max(0, Math.floor(room() / (z2 * 1.15)))); }
           const totH = lines.length * z * 1.15 + xl.length * z2 * 1.15, yc = yTop - h / 2 + totH / 2 - z;
           lines.forEach((l, j) => page.drawText(l, {x: x0 + dayW + (evW - B.widthOfTextAtSize(l, z)) / 2, y: yc - j * z * 1.15 + 1, size: z, font: B, color: hex(fg)}));
           xl.forEach((l, j) => page.drawText(l, {x: x0 + dayW + (evW - R.widthOfTextAtSize(l, z2)) / 2, y: yc - lines.length * z * 1.15 - j * z2 * 1.15 + 1, size: z2, font: R, color: hex(fg)}));
