@@ -866,7 +866,7 @@ App.circo = (() => {
       return bits.join(' · ');
     };
     const rowOf = q => rows.find(r => r.p.id === q.id) || {p: q, e: entry(c, q)};
-    const jauneOf = r => { const ps = prevStatut(c, r.p), ev = r.e.evt || autoEvt(ps, r.e.statut); return sigList(c, r.p, r.e, ps, ev).some(x => SIG_JAUNE.includes(x)); };
+    const jauneOf = r => { const ps = prevStatut(c, r.p), ev = evtDe(r.e, ps); return sigList(c, r.p, r.e, ps, ev).some(x => SIG_JAUNE.includes(x)); };
     // Un bloc par frère (avec son épouse sur la 2e ligne du même bloc) ou par pionnier
     const blocksOf = (l, nomme) => l.map((r, bi) => {
       const sp = nomme ? spouseOf(r.p) : null;
@@ -882,7 +882,7 @@ App.circo = (() => {
     const ORDRE = ['Proposition ancien', 'Proposition assistant', 'Sous restrictions', 'Blâme', 'Démission', 'Baptême', 'Réintégration', 'Nouveau PNB', 'Nouveau PP', 'Nouveau PAP', 'Nouveau PS', 'Arrêt PP', 'AE', 'Radié', 'De nouveau actif', 'Nouvelle IN', 'Emménagement', 'Nouveau dans la liste', 'Déménagement', 'Décédé(e)', 'Surligné'];
     const sigGroups = {};
     for (const r of allRows) {
-      const ps = prevStatut(c, r.p), ev = r.e.evt || autoEvt(ps, r.e.statut);
+      const ps = prevStatut(c, r.p), ev = evtDe(r.e, ps);
       const motifs = [...sigList(c, r.p, r.e, ps, ev), ev].filter(Boolean).map(x => x === 'Sans raison' ? 'Surligné' : (SHORT[x] || x));
       for (const m of new Set(motifs)) (sigGroups[m] ??= []).push(nm(r.p));
     }
@@ -1195,7 +1195,7 @@ App.circo = (() => {
   function nvproCount(c, asm) {
     const rows = membersAt(asm, c).map(p => ({p, e: entry(c, p)})).filter(r => !DEPARTS.includes(r.e.evt));
     if (!rows.some(r => !r.e.$new)) return null;   // liste des proclamateurs pas encore tenue pour ce cycle
-    return rows.filter(r => { const pv = prevStatut(c, r.p), ev = r.e.evt || autoEvt(pv, r.e.statut); return ev === 'Nouveau PNB' || sigList(c, r.p, r.e, pv, ev).includes('Nouveau PNB'); }).length;
+    return rows.filter(r => { const pv = prevStatut(c, r.p), ev = evtDe(r.e, pv); return ev === 'Nouveau PNB' || sigList(c, r.p, r.e, pv, ev).includes('Nouveau PNB'); }).length;
   }
   // Tableau de bord : Nv.pro rempli d'après la liste des proclamateurs (case vide, ou valeur déjà mise automatiquement ;
   // une valeur tapée à la main n'est jamais remplacée)
@@ -1358,6 +1358,8 @@ App.circo = (() => {
     }
     return k;
   }
+  // « Aucune » choisi : le repérage automatique (évolution et surlignage auto) est annulé pour ce cycle
+  const evtDe = (e, ps) => e.evt === 'Aucune' ? '' : e.evt || autoEvt(ps, e.statut);
   function autoEvt(prevSt, st) {
     if (prevSt === undefined) return '';
     if (prevSt === 'IN' && ACTIF(st)) return 'De nouveau actif';
@@ -1391,7 +1393,7 @@ App.circo = (() => {
     if (e.signal === 'Aucun') return [];
     const out = [];
     if (e.signal) out.push(e.signal);
-    const a = autoSignal(ps, e.statut, ev); if (a) out.push(a);
+    const a = e.evt === 'Aucune' ? '' : autoSignal(ps, e.statut, ev); if (a) out.push(a);
     if (hasAE(suiviOf(c, p, e).txt)) out.push('AE');
     if (radieDepuis(c, p) === c.code) out.push('Radié');
     // Démission d'un ancien ou d'un assistant : signalée le cycle où elle est notée
@@ -1659,7 +1661,7 @@ App.circo = (() => {
     const partis = members(asm).filter(p => partiAvant(c, p));
     const people = membersAt(asm, c).sort((a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr') || (a.prenom || '').localeCompare(b.prenom || '', 'fr'));
     const rows = people.map(p => ({p, e: entry(c, p)}));
-    const evtOf = r => r.e.evt || autoEvt(prevStatut(c, r.p), r.e.statut);
+    const evtOf = r => evtDe(r.e, prevStatut(c, r.p));
     const evtCount = ev => rows.filter(r => evtOf(r) === ev).length;
     const sigsOf = r => sigList(c, r.p, r.e, prevStatut(c, r.p), evtOf(r));
     const sigOf = r => sigsOf(r)[0] || '';
@@ -1667,7 +1669,7 @@ App.circo = (() => {
     // filtres cumulables : dans un même groupe = « ou », entre groupes = « et »
     if (state.filt && !state.filts) state.filts = [state.filt];
     const fset = new Set(state.filts || []);
-    const hit = ({p, e}, k) => k === 'Ancien' || k === 'Assistant' ? (fonctionAt(c, p) ?? p.fonction) === k : k === 'ACTIF' ? ACTIF(e.statut) : k === 'EVT' ? !!(e.evt || autoEvt(prevStatut(c, p), e.statut)) : k === 'SIG' ? !!sigOf({p, e}) : k === 'S21' ? !e.s21 && !DEPARTS.includes(e.evt) && (ACTIF(e.statut) || e.statut === 'PNB') : k === 'VP' ? !!e.vp : k === 'VPP' ? !e.vp && !!visitePrec(c, p) : k === 'VPN' ? !e.vp && !visitePrec(c, p) : e.statut === k;
+    const hit = ({p, e}, k) => k === 'Ancien' || k === 'Assistant' ? (fonctionAt(c, p) ?? p.fonction) === k : k === 'ACTIF' ? ACTIF(e.statut) : k === 'EVT' ? !!evtDe(e, prevStatut(c, p)) : k === 'SIG' ? !!sigOf({p, e}) : k === 'S21' ? !e.s21 && !DEPARTS.includes(e.evt) && (ACTIF(e.statut) || e.statut === 'PNB') : k === 'VP' ? !!e.vp : k === 'VPP' ? !e.vp && !!visitePrec(c, p) : k === 'VPN' ? !e.vp && !visitePrec(c, p) : e.statut === k;
     const fgroups = {}; for (const k of fset) (fgroups[PF_GROUP(k)] ??= []).push(k);
     const shown = rows.filter(r => Object.values(fgroups).every(ks => ks.some(k => hit(r, k))))
       .filter(({p, e}) => true
@@ -1760,9 +1762,9 @@ App.circo = (() => {
       ${shown.map(({p, e}) => {
         const isP = ['PP', 'PAP', 'PS'].includes(e.statut);
         const h = e.heures, ratio = h !== null && h !== undefined ? h / objectif : null;
-        const ps = prevStatut(c, p), auto = autoEvt(ps, e.statut), ev = e.evt || auto;
+        const ps = prevStatut(c, p), auto = e.evt === 'Aucune' ? '' : autoEvt(ps, e.statut), ev = evtDe(e, ps);
         const isP2 = e.statut === 'NP';
-        const aSig = autoSignal(ps, e.statut, ev), sigs = sigList(c, p, e, ps, ev), sig = sigs[0] || '', radie = radieDepuis(c, p);
+        const aSig = e.evt === 'Aucune' ? '' : autoSignal(ps, e.statut, ev), sigs = sigList(c, p, e, ps, ev), sig = sigs[0] || '', radie = radieDepuis(c, p);
         return `<tr data-id="${p.id}" style="${DEPARTS.includes(e.evt) ? 'opacity:.55;' : ''}${rowStyle(p, e, fonctionAt(c, p) ?? p.fonction)}${sig ? ';outline:3px solid #f5c400;outline-offset:-3px' : ''}">
           <td class="s21"><input type="checkbox" data-f="s21" title="S-21 vérifiée" ${e.s21 ? 'checked' : ''}></td><td style="${e.statut === 'PP' && p.fonction ? 'box-shadow:inset 6px 0 0 #f59e0b;' : ''}${sig ? 'background:#ffe866;color:#1f2328' : ''}">${api.photos.get(p.id) ? `<img src="${api.photos.get(p.id)}" alt="" style="width:34px;height:34px;object-fit:cover;border-radius:50%;float:left;margin:0 8px 4px 0">` : ''}<strong>${api.esc((p.nom || '').toUpperCase())}</strong> ${api.esc(p.prenom)}${(() => {
             const why = [...sigs, ev].filter(x => x && x !== 'Sans raison').map(x => SHORT[x] || x).filter((x, i, a) => a.indexOf(x) === i);
@@ -1789,6 +1791,8 @@ App.circo = (() => {
           <td><select data-f="mix" style="width:auto;max-width:210px;padding:4px 6px">
               <option value="">${[auto, aSig].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i && !(x === 'Baptême' && auto === 'Baptisé')).map(x => x + ' (auto)').join(' · ') || '—'}</option>
               ${e.evt || e.signal ? '<option value="__annuler">↺ Annuler ma modification</option>' : ''}
+              ${(auto || aSig) && e.evt !== 'Aucune' ? '<option value="Aucune">✕ Annuler l’auto (rien à signaler)</option>' : ''}
+              ${e.evt === 'Aucune' ? '<option value="Aucune" selected>Auto annulé — rien à signaler</option>' : ''}
               <optgroup label="Évolution">${EVTS.map(x => `<option ${!SIG_ONLY.includes(e.signal) && e.signal !== 'Aucun' && e.evt === x ? 'selected' : ''}>${x}</option>`).join('')}</optgroup>
               <optgroup label="À surligner">${SIG_ONLY.map(x => `<option value="${x}" ${e.signal === x ? 'selected' : ''}>${SIG_LABEL(x)}</option>`).join('')}<option value="Aucun" ${e.signal === 'Aucun' ? 'selected' : ''}>Ne pas surligner</option></optgroup></select>
             <div style="margin-top:3px">${ev ? `<span class="pill ${EVT_STYLE[ev]}" style="background:#fff">${ev}</span> ` : ''}${DEPARTS.includes(e.evt) ? '<div class="small" style="opacity:.8;margin-top:2px">sera retiré(e) au cycle suivant</div>' : ''}${sigs.filter(x => !(x === 'Baptême' && ev === 'Baptisé') && x !== ev).map(x => `<span class="pill" style="background:#ffe866;color:${x === 'AE' ? '#c00;font-weight:700' : '#1f2328'};border-color:#e0b800">${x === 'Sans raison' ? 'surligné' : x}</span>`).join(' ')}</div></td>
@@ -1883,6 +1887,7 @@ App.circo = (() => {
           if (cur && cur.stAv !== undefined) { const before = cur.stAv; delete cur.stAv; setEntry(c, p, 'statut', before); }
           redraw(); return;
         }
+        else if (v === 'Aucune') { setEntry(c, p, 'evt', 'Aucune'); setEntry(c, p, 'signal', ''); }
         else if (EVTS.includes(v)) { setEntry(c, p, 'evt', v); setEntry(c, p, 'signal', ''); }
         else {
           setEntry(c, p, 'signal', v); setEntry(c, p, 'evt', '');
