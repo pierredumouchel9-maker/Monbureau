@@ -1524,7 +1524,22 @@ App.circo = (() => {
   function setEntry(c, p, k, v) {
     const S = suivi(c), e = S[p.id] ??= {...entry(c, p)}; delete e.$new;
     if (k === 'suivi') { e.suivi = v; api.save(); return; }
+    const avant = e.statut || '';
     if (v === '' || v === null || (typeof v === 'number' && isNaN(v))) delete e[k]; else e[k] = v;
+    // statut changé sur un cycle passé : les cycles suivants qui avaient encore l'ancien statut le reprennent,
+    // jusqu'au premier cycle où un autre statut a été choisi
+    if (k === 'statut' && (v || '') !== avant) {
+      let n = 0;
+      for (const x of sortedCycles().filter(y => y.code > c.code)) {
+        const pe = store().suivi?.[x.id]?.[p.id]; if (!pe) continue;
+        if ((pe.statut || '') !== avant) break;
+        if (v) pe.statut = v; else pe.statut = '';
+        if (v === 'PP' || v === 'PAP' || v === 'PS') delete pe.pa;
+        if (v !== 'PP') delete pe.heures;
+        n++;
+      }
+      if (n) api.toast(`Statut repris aussi dans ${n} cycle${n > 1 ? 's' : ''} suivant${n > 1 ? 's' : ''}.`);
+    }
     if (k === 'statut' && (v === 'PP' || v === 'PAP' || v === 'PS')) delete e.pa;
     if (k === 'statut' && v !== 'PP') delete e.heures;
     if (k === 'statut' && v === 'NP') { delete e.eb; delete e.pa; delete e.ir; }
