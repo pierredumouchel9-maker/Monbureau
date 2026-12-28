@@ -832,7 +832,20 @@ App.annuaire = (() => {
   function mount(el) {
     try { const n = App.circoSyncFonctions?.(); if (n) api.toast(`${n} fonction(s) mise(s) à jour d’après l’étude des assemblées`); } catch (e) { console.warn(e); }
     // Filtres cumulables : plusieurs assemblées ; plusieurs critères (dans un même groupe = « ou », entre groupes = « et »)
-    let tab = 'personnes', q = '';
+    let tab = 'personnes', q = '', tri = {k: 'nom', dir: 1};
+    // tri par adresse : ville (CP puis ville), puis nom de la voie, puis numéro (2 avant 10, 4 bis après 4)
+    const voie = a => { const m = /^\s*(\d+)\s*(bis|ter|quater|[a-d](?![a-zà-ÿ]))?\s*,?\s*(.*)$/i.exec(a || '');
+      return m ? {n: +m[1], s: (m[2] || '').toLowerCase(), r: api.norm(m[3]).replace(/^(?:(?:rue|route|chemin|impasse|avenue|allee|place|residence|boulevard|bd|lotissement|hameau|lieu dit|le|la|les|l|du|de|des|d)\b[\s']*)+/, '').trim() || api.norm(m[3])} : {n: Infinity, s: '', r: api.norm(a)}; };
+    const CLES = {
+      nom: (a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr') || (a.prenom || '').localeCompare(b.prenom || '', 'fr'),
+      prenom: (a, b) => (a.prenom || '').localeCompare(b.prenom || '', 'fr') || (a.nom || '').localeCompare(b.nom || '', 'fr'),
+      naissance: (a, b) => (a.naissance || '9999').localeCompare(b.naissance || '9999'),
+      bapteme: (a, b) => (a.bapteme || '9999').localeCompare(b.bapteme || '9999'),
+      ville: (a, b) => api.norm(a.ville).localeCompare(api.norm(b.ville), 'fr') || CLES.adresse(a, b),
+      cp: (a, b) => (a.cp || '').localeCompare(b.cp || '') || CLES.ville(a, b),
+      adresse: (a, b) => { const vide = p => !(p.adresse || p.ville || p.cp); if (vide(a) !== vide(b)) return vide(a) ? 1 : -1;
+        const x = voie(a.adresse), y = voie(b.adresse);
+        return api.norm(a.ville).localeCompare(api.norm(b.ville), 'fr') || x.r.localeCompare(y.r, 'fr') || x.n - y.n || x.s.localeCompare(y.s) || CLES.nom(a, b); }};
     const fAsm = new Set(), fSel = new Set();
     const CRIT = [
       {g: 'Fonction', items: [...FONCTIONS.map(v => ['f:' + v, v + 's']), ['aucune', 'Sans fonction']]},
@@ -865,7 +878,7 @@ App.annuaire = (() => {
           ${(() => { const L = inversions(); return L.length ? `<div class="notice warn small" style="margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>${L.length} fiche${L.length > 1 ? 's semblent' : ' semble'} avoir le nom et le prénom inversés (${L.slice(0, 3).map(x => '« ' + api.esc(x.p.prenom + ' ' + x.p.nom) + ' »').join(', ')}${L.length > 3 ? '…' : ''}).</span><button class="btn" id="aVerInv">Vérifier</button></div>` : ''; })()}
           <div id="aComite" style="margin-bottom:10px"></div>
           <style>#aTable .cel{max-width:230px;overflow-wrap:break-word;word-break:normal} #aTable .cel.mail{min-width:150px;max-width:210px;overflow-wrap:anywhere}</style>
-          <div class="table-wrap"><table class="list" id="aTable"><thead><tr><th style="width:48px"></th><th>Nom</th><th>Prénom</th><th>Naissance</th><th>Baptême</th><th>Fonction</th><th>Portable</th><th>Mail</th><th>Adresse</th><th>CP</th><th>Ville</th></tr></thead><tbody id="aRows"></tbody></table></div>`;
+          <div class="table-wrap"><table class="list" id="aTable"><thead><tr><th style="width:48px"></th>${[['nom', 'Nom'], ['prenom', 'Prénom'], ['naissance', 'Naissance'], ['bapteme', 'Baptême'], ['', 'Fonction'], ['', 'Portable'], ['', 'Mail'], ['adresse', 'Adresse'], ['cp', 'CP'], ['ville', 'Ville']].map(([k, l]) => k ? `<th data-tri="${k}" title="${k === 'adresse' ? 'Trier par adresse : ville, puis rue, puis numéro' : 'Trier'}" style="cursor:pointer;white-space:nowrap;user-select:none">${l} <span class="tri-fl muted"></span></th>` : `<th>${l}</th>`).join('')}</tr></thead><tbody id="aRows"></tbody></table></div>`;
         // Photo (ou initiales) en tête de ligne
         const avatar = p => { const ph = api.photos.get(p.id);
           return ph ? `<img src="${ph}" alt="" loading="lazy" style="width:40px;height:40px;border-radius:50%;object-fit:cover;display:block">`
@@ -882,8 +895,11 @@ App.annuaire = (() => {
           const groups = {}; for (const k of fSel) (groups[groupOf(k)] ??= []).push(k);
           const okF = p => Object.values(groups).every(ks => ks.some(k => hit(p, k)));
           const asmN = new Set([...fAsm].map(api.norm)), comiteOn = fSel.has('comite');
+          // fiches sans la donnée triée : toujours en bas, dans les deux sens
+          const sansVal = p => ({adresse: !(p.adresse || p.ville || p.cp), cp: !p.cp, ville: !p.ville, naissance: !p.naissance, bapteme: !p.bapteme})[tri.k] ? 1 : 0;
           const rows = d.persons.filter(p => (!asmN.size || asmN.has(api.norm(p.assemblee))) && okF(p) && (!nq || api.norm(Object.values(p).join(' ')).includes(nq)))
-            .sort((a, b) => (comiteOn ? (a.assemblee || '').localeCompare(b.assemblee || '', 'fr') || comRang(a) - comRang(b) : 0) || (a.nom || '').localeCompare(b.nom || '', 'fr') || (a.prenom || '').localeCompare(b.prenom || '', 'fr'));
+            .sort((a, b) => (comiteOn ? (a.assemblee || '').localeCompare(b.assemblee || '', 'fr') || comRang(a) - comRang(b) : 0) || sansVal(a) - sansVal(b) || tri.dir * CLES[tri.k](a, b));
+          for (const th of el.querySelectorAll('#aTable th[data-tri]')) { th.querySelector('.tri-fl').textContent = th.dataset.tri === tri.k ? (tri.dir > 0 ? '▲' : '▼') : ''; th.style.color = th.dataset.tri === tri.k ? 'var(--accent, #1f4e79)' : ''; }
           const cnt = api.$('#aCount', el); if (cnt) cnt.textContent = `${rows.length} personne(s)`;
           // Comité de service : assemblée par assemblée, les rôles qui manquent
           const cw = api.$('#aComite', el);
@@ -899,6 +915,7 @@ App.annuaire = (() => {
         };
         draw(); api.photos.load().then(() => { if (api.$('#aRows', el)) draw(); });   // les photos arrivent juste après (déchiffrement)
         api.$('#aQ', el).addEventListener('input', e => { q = e.target.value; draw(); });
+        el.querySelectorAll('#aTable th[data-tri]').forEach(th => th.addEventListener('click', () => { const k = th.dataset.tri; tri = {k, dir: tri.k === k ? -tri.dir : 1}; draw(); }));
         // filtres : cases à cocher, pastilles des filtres actifs (✕ pour en retirer un)
         const syncF = () => {
           api.$('#nAsm', el).textContent = fAsm.size ? `(${fAsm.size})` : ''; api.$('#nCrit', el).textContent = fSel.size ? `(${fSel.size})` : '';
