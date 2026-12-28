@@ -125,10 +125,13 @@ App.organigramme = (() => {
           if (!up) break; txt = up.text + ' ' + txt; cur = up;
         }
         return txt; };
+      // intitulé qui continue sur la ligne du dessous (« Conseiller pour » / « l'enseignement »), ligne sans nom
+      const suite = L => { const d = cells.filter(c => c !== L && labelish(c) && c.y > L.y && c.y - L.y < L.h * 1.9 && Math.abs(c.x - L.x) < 6
+        && !cells.some(o => o.names.length && sameLine(o, c))).sort((a, b) => a.y - b.y)[0]; return d ? L.text + ' ' + d.text : null; };
       const leftOf = (c, x) => cells.filter(o => o !== c && sameLine(o, c) && o.x + o.w <= x + 2).sort((a, b) => b.x - a.x);
       // intitulé placé sous un titre « Association » / « Bureau de l'association » : rôle de l'association
       const assocAbove = c => cells.filter(o => o !== c && labelish(o) && o.y < c.y && c.y - o.y < 160 && overlaps(o, c.x, c.x + c.w)).sort((a, b) => b.y - a.y).slice(0, 4).some(o => /association|alctj/.test(N(o.text)));
-      const roleOfLabel = L => { if (assocOf(L.text) && assocAbove(L)) return assocOf(L.text); let r = canon(L.text); if (r !== undefined) return r; r = canon(stacked(L)); if (r !== undefined) return r;
+      const roleOfLabel = L => { if (assocOf(L.text) && assocAbove(L)) return assocOf(L.text); let r = canon(L.text); if (r !== undefined) return r; const su = suite(L); if (su && (r = canon(su)) !== undefined) return r; r = canon(stacked(L)); if (r !== undefined) return r;
         // intitulé de ligne : le premier intitulé connu à gauche (« Groupes » … « La Forge » « Val Fleury »)
         const lefts = leftOf(L, L.x).filter(labelish), near = lefts[0];
         if (near && canon(near.text) !== undefined) return canon(near.text);
@@ -141,6 +144,13 @@ App.organigramme = (() => {
         // étiquette « (Adjoint) » collée au nom
         let tag = tagOf(c.text.slice(nm.end, nm.end + 14));
         if (!tag && c.text.slice(nm.end).trim() === '') { const nxt = cells.filter(o => sameLine(o, c) && o.x >= c.x + c.w - 2 && o.x - (c.x + c.w) < 40).sort((a, b) => a.x - b.x)[0]; if (nxt && isTag(nxt)) tag = tagOf(nxt.text); }
+        // bloc « Association » : « Pierre DUPONT   Président » (fonction écrite à droite du nom)
+        { const after = c.text.slice(nm.end).trim(), rt = after ? null : cells.filter(o => o !== c && sameLine(o, c) && o.x >= nx1 - 2 && !o.names.length).sort((a, b) => a.x - b.x)[0];
+          const fa = assocOf(after || rt?.text || '');
+          if (fa && (after ? after.length < 30 : rt.text.trim().length < 30)) {
+            const asLab = cells.filter(o => labelish(o) && o.x + o.w <= nx + 2 && o.y <= c.y + 1 && c.y - o.y < c.h * 8).sort((a, b) => b.y - a.y)[0];
+            if (asLab && /association|alctj/.test(N(asLab.text))) { raw.push({pid: nm.id, role: fa, tag: null, key: pg + ':assoc:' + fa, y: c.y, x: nx}); continue; }
+          } }
         // intitulé dans la même case : « Secrétaire : Pierre DUPONT »
         const before = c.text.slice(0, nm.start), inl = /([^:;]{3,}):\s*$/.exec(before);
         let role, label = null;
