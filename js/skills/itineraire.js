@@ -50,8 +50,8 @@ App.registerSkill({
     const TYPES = {
       visite: {l: 'Visite', bg: '#ffffff'}, src: {l: 'Visite SRC', bg: '#d9d9d9'}, vacances: {l: 'Vacances', bg: '#c8f7c5'}, repos: {l: 'Repos', bg: '#c8f7c5'},
       ac: {l: 'Assemblée de circ.', bg: '#fff3a3'}, ar: {l: 'Assemblée régionale', bg: '#fff3a3'}, memorial: {l: 'Mémorial', bg: '#fff3a3'},
-      pp: {l: 'Semaine PP', bg: '#dbeafe'}, formation: {l: 'Formation / école', bg: '#dbeafe'}, autre: {l: 'Autre', bg: '#f1f2f4'}};
-    const SPECIALS = ['VACANCES', 'SEMAINE DE REPOS', 'AC-RF', 'AC-RC', 'MÉMORIAL', 'Semaine PP', 'ASSEMBLÉE RÉGIONALE', 'EMR Anciens', 'EMR Assistants', 'SEMAINE PRÉPARATION ESP', 'ESP'];
+      pp: {l: 'Semaine PP', bg: '#dbeafe'}, reunpp: {l: 'Réunion PP/PS', bg: '#dbeafe'}, formation: {l: 'Formation / école', bg: '#dbeafe'}, autre: {l: 'Autre', bg: '#f1f2f4'}};
+    const SPECIALS = ['VACANCES', 'SEMAINE DE REPOS', 'AC-RF', 'AC-RC', 'MÉMORIAL', 'Semaine PP', 'Réunion annuelle avec les PP/PS', 'ASSEMBLÉE RÉGIONALE', 'EMR Anciens', 'EMR Assistants', 'SEMAINE PRÉPARATION ESP', 'ESP'];
     // Assemblée reconnue dans un libellé (« COUTANCES * (Pas de repas vendredi midi) 31 min. » → COUTANCES)
     function asmOf(label) {
       const head = String(label || '').split(/\s[*(]|\s-\s|\s\d+\s*min|\s\?\?/)[0].trim(), k = ckey(head); if (!k) return '';
@@ -67,6 +67,7 @@ App.registerSkill({
       if (/^ac\b|^ac-|assemblee de circonscription/.test(t)) return 'ac';
       if (/assemblee regionale|^ar\b/.test(t)) return 'ar';
       if (/memorial/.test(t)) return 'memorial';
+      if (/reunion.*(\bpp\b|\bps\b|pionnier)/.test(t)) return 'reunpp';
       if (/semaine pp|\bpp\b/.test(t)) return 'pp';
       if (/\bemr\b|\besp\b|\btps\b|formation|preparation|ecole/.test(t)) return 'formation';
       if (asmOf(label)) return /\bsrc\b|suppl[ée]ant/.test(t) ? 'src' : 'visite';
@@ -74,7 +75,7 @@ App.registerSkill({
     }
     const isV = t => t === 'visite' || t === 'src';
     // Texte de la colonne « Itinéraire » : assemblées et Mémorial en rouge gras, formations en bleu foncé gras
-    const TXT = {ac: '#c00000', ar: '#c00000', memorial: '#c00000', formation: '#1f3f66'};   // visite assurée par moi ou par le suppléant (SRC)
+    const TXT = {reunpp: '#1f3f66', ac: '#c00000', ar: '#c00000', memorial: '#c00000', formation: '#1f3f66'};   // visite assurée par moi ou par le suppléant (SRC)
     // Dates
     const D = iso => new Date(iso + 'T00:00');
     const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -181,6 +182,7 @@ App.registerSkill({
       return `${nowBanner(A)}${retards(A)}${controle(A)}
         <div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>${api.esc(A.titre)}</strong>
           <div class="row small" style="gap:8px;flex-wrap:wrap"><label>Premier mardi : <input type="date" id="iDeb" value="${A.debut}"></label>${['A', 'B'].map(h => `<button class="btn" data-cyc="${h}" title="Lettre au CCA utilisée pour toutes les assemblées du cycle">✉︎ Lettre du cycle ${api.esc(cycleName(A, h))}${A.lettres?.[h] ? ' ✓' : ''}</button>`).join('')}<button class="btn" id="iVac" title="Dates officielles de l’Éducation nationale">Vacances scolaires${A.vacMaj ? ' ✓' : ''}</button><button class="btn" id="iAddEnd">+ Semaine à la fin</button><button class="btn" id="iDelY">Supprimer l’année</button></div></div>
+          <datalist id="iAsmL">${names.map(n => `<option value="${api.esc(n)}">`).join('')}</datalist>
           <datalist id="iList">${[...names, ...SPECIALS].map(n => `<option value="${api.esc(n)}">`).join('')}</datalist>
           <div class="table-wrap" style="max-height:70vh;margin-top:8px"><table class="list" style="font-size:.9rem"><thead><tr><th>Sem.</th><th>Du – au</th><th style="min-width:260px">Itinéraire</th><th>Type</th><th style="min-width:180px">Remarques</th><th>Vacances</th><th title="S-302">S-302</th><th title="jw.org">jw.org</th><th title="Courrier">Cour.</th><th style="min-width:200px">Tâche</th><th></th></tr></thead><tbody>
           ${A.semaines.map((r, i) => { const w = weekOf(A, i), now = t >= add(w.s, -1) && t <= w.e, bg = TYPES[r.type]?.bg || '#fff';
@@ -189,7 +191,7 @@ App.registerSkill({
             return `${sep ? `<tr class="cyc-sep"><td colspan="11" style="background:#1f3f66;color:#fff;font-weight:600;padding:6px 10px;${i ? 'border-top:4px solid #fff' : ''}">Cycle ${api.esc(cycleName(A, h))} — ${h === 'A' ? 'septembre à février' : 'mars à août'}</td></tr>` : ''}<tr data-i="${i}" style="background:${bg};${now ? 'outline:2px solid var(--accent,#2f6fd6);' : ''}${late ? 'box-shadow:inset 5px 0 0 #d43131;' : ''}"${late ? ` title="À envoyer : ${[!r.s302 && 'S-302', !r.cour && 'lettre aux anciens'].filter(Boolean).join(', ')}"` : ''}>
               <td><strong>${w.n}</strong></td><td class="small" style="white-space:nowrap">${dd(w.s)} – ${dd(w.e)}</td>
               <td><input list="iList" data-f="libelle" value="${api.esc(r.libelle)}" style="width:100%;font-weight:${TXT[r.type] ? 700 : isV(r.type) ? 600 : 400};${TXT[r.type] ? `color:${TXT[r.type]}` : ''}">${isV(r.type) && !r.asm ? '<div class="small" style="color:var(--danger,#c00)">assemblée non reconnue</div>' : ''}</td>
-              <td><select data-f="type" style="min-width:140px">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}"${r.type === k ? ' selected' : ''}>${v.l}</option>`).join('')}</select>${precis(r) ? `<div class="row small" style="gap:4px;margin-top:3px;flex-wrap:nowrap" title="${precis(r)}"><span class="muted">${r.type === 'ar' ? '1er jour' : isEMR(r) ? 'Du' : 'Jour'}</span><input type="date" data-f="jour" value="${r.jour || ''}" min="${iso(add(w.s, -1))}" max="${iso(w.e)}" style="padding:2px 4px;width:auto">${isEMR(r) ? `<span class="muted">au</span><input type="date" data-f="jourFin" value="${r.jourFin || ''}" min="${iso(add(w.s, -1))}" max="${iso(w.e)}" style="padding:2px 4px;width:auto" title="Dernier jour de l’école (vide = un seul jour)">` : ''}</div>${isEMR(r) ? `<div class="small muted">${emrLib(r)}</div>` : ''}` : ''}</td>
+              <td><select data-f="type" style="min-width:140px">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}"${r.type === k ? ' selected' : ''}>${v.l}</option>`).join('')}</select>${precis(r) ? `<div class="row small" style="gap:4px;margin-top:3px;flex-wrap:nowrap" title="${precis(r)}"><span class="muted">${r.type === 'ar' ? '1er jour' : isEMR(r) ? 'Du' : r.type === 'reunpp' ? 'Date' : 'Jour'}</span><input type="date" data-f="jour" value="${r.jour || (r.type === 'reunpp' ? reunPPDe(w) : '')}" min="${iso(add(w.s, -1))}" max="${iso(w.e)}" style="padding:2px 4px;width:auto">${isEMR(r) ? `<span class="muted">au</span><input type="date" data-f="jourFin" value="${r.jourFin || ''}" min="${iso(add(w.s, -1))}" max="${iso(w.e)}" style="padding:2px 4px;width:auto" title="Dernier jour de l’école (vide = un seul jour)">` : ''}</div>${isEMR(r) ? `<div class="small muted">${emrLib(r)}</div>` : ''}${r.type === 'reunpp' ? `<div class="row small" style="gap:4px;margin-top:3px;flex-wrap:nowrap"><span class="muted">Accueil</span><input list="iAsmL" data-f="accueil" value="${api.esc(r.accueil || '')}" placeholder="assemblée d’accueil" title="Assemblée qui accueille la réunion" style="padding:2px 4px;width:150px"></div>` : ''}` : ''}</td>
               <td><input data-f="note" value="${api.esc(r.note || '')}" style="width:100%"></td>
               <td><input data-f="zone" value="${api.esc(r.zone || '')}" title="${api.esc(r.vacNom || '')}" style="width:110px"></td>
               ${['s302', 'jw', 'cour'].map(k => `<td style="text-align:center;white-space:nowrap"><input type="checkbox" data-c="${k}"${r[k] ? ' checked' : ''}${k !== 'jw' && isV(r.type) ? ` title="À envoyer au plus tard le ${App.itineraire.limite(w.s, k).toLocaleDateString('fr-FR')}"` : ''}>${k !== 'jw' && isV(r.type) ? `<button class="btn" data-doc="${k}" title="${k === 's302' ? 'Préparer le S-302' : 'Préparer la lettre au CCA'}" style="padding:2px 6px;margin-left:3px">📄</button>${k === 'cour' && r.logement === false ? '<div class="small muted">sans logement</div>' : ''}${late && k !== 'jw' && !r[k] ? '<div class="small" style="color:#d43131;font-weight:600">à envoyer</div>' : ''}` : ''}</td>`).join('')}
@@ -528,13 +530,15 @@ App.registerSkill({
       return f;
     }
     // jours précis (calendrier) : Mémorial et assemblée de circonscription = 1 jour, assemblée régionale = 3 jours
-    const JOUR1 = {memorial: 'Jour du Mémorial (en rouge sur le calendrier)', ac: 'Jour de l’assemblée de circonscription (par défaut le dimanche)', ar: 'Premier des 3 jours de l’assemblée régionale (par défaut le vendredi)'};
+    const JOUR1 = {reunpp: 'Date de la réunion annuelle avec les pionniers permanents et spéciaux', memorial: 'Jour du Mémorial (en rouge sur le calendrier)', ac: 'Jour de l’assemblée de circonscription (par défaut le dimanche)', ar: 'Premier des 3 jours de l’assemblée régionale (par défaut le vendredi)'};
     const MOISN = {janvier: 0, fevrier: 1, mars: 2, avril: 3, mai: 4, juin: 5, juillet: 6, aout: 7, septembre: 8, octobre: 9, novembre: 10, decembre: 11};
     const isEMR = r => r.type === 'formation' && /\bemr\b|ecole du ministere/.test(api.norm(r.libelle));
     const isESP = r => r.type === 'formation' && /\besp\b|ecole des pionniers|ecole pour les pionniers/.test(api.norm(r.libelle)) && !/prepar/.test(api.norm(r.libelle));
     const isPrep = r => r.type === 'formation' && /prepar/.test(api.norm(r.libelle));
     // « EMR RC » (école pour les responsables de circonscription), « EMR anciens », « EMR assistants »
     const emrLib = r => { const t = api.norm(`${r.libelle} ${r.note}`); return /\brc\b|responsables? de circonscription/.test(t) ? 'EMR RC' : /assistant/.test(t) ? 'EMR assistants' : /ancien/.test(t) ? 'EMR anciens' : 'EMR'; };
+    // date de la réunion enregistrée dans le module Réunion des pionniers, si elle tombe dans la semaine
+    const reunPPDe = w => (api.data.modules?.reunionpp?.reunions || []).map(x => x.date).filter(Boolean).find(d => D(d) >= add(w.s, -1) && D(d) <= w.e) || '';
     const precis = r => JOUR1[r.type] || (isEMR(r) ? 'Jour(s) de l’école du ministère du Royaume (par défaut repris du module EMR, sinon le samedi)' : '');
     // jours de formation EMR : dates des sessions du module École du ministère du Royaume tombant dans la semaine
     function joursEMR(r, w) {
@@ -545,14 +549,14 @@ App.registerSkill({
     function joursPrecis(r, w) {
       if (isEMR(r) && r.jour && r.jourFin && r.jourFin > r.jour) { const out = []; for (let d = D(r.jour); d <= D(r.jourFin); d = add(d, 1)) out.push(d); return out; }
       if (isEMR(r) && !r.jour) { const e = joursEMR(r, w); if (e.length) return e; }
-      let d0 = r.jour ? D(r.jour) : null;
+      let d0 = r.jour ? D(r.jour) : r.type === 'reunpp' && reunPPDe(w) ? D(reunPPDe(w)) : null;
       if (!d0) { const t = api.norm(`${r.libelle} ${r.note}`), m = /(\d{1,2})\s*(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)/.exec(t) || /(\d{1,2})\/(\d{1,2})/.exec(t);
         if (m) { const mo = isNaN(m[2]) ? MOISN[m[2]] : +m[2] - 1; for (let k = 0; k <= 5; k++) { const c = add(w.s, k); if (c.getDate() === +m[1] && c.getMonth() === mo) d0 = c; } } }
       if (!d0 && r.type === 'memorial') { for (const y of new Set([w.s.getFullYear(), w.e.getFullYear()])) { const m = memorialDe(y); if (m && D(m) >= add(w.s, -1) && D(m) <= w.e) d0 = D(m); } }   // date annoncée du Mémorial (un lundi peut précéder le mardi de la semaine)
-      if (!d0) d0 = r.type === 'ar' ? add(w.s, 3) : r.type === 'ac' ? add(w.s, 5) : isEMR(r) ? add(w.s, 4) : w.s;
+      if (!d0) d0 = r.type === 'ar' ? add(w.s, 3) : r.type === 'ac' ? add(w.s, 5) : isEMR(r) || r.type === 'reunpp' ? add(w.s, 4) : w.s;
       return Array.from({length: r.type === 'ar' ? 3 : 1}, (_, k) => add(d0, k));
     }
-    const CAL = {visite: ['#f8cbad', '#1f2328'], src: ['#d9d9d9', '#1f2328'], vacances: ['#e2efda', '#1f2328'], repos: ['#e2efda', '#1f2328'], pp: ['#fde9e1', '#1f2328'],
+    const CAL = {visite: ['#f8cbad', '#1f2328'], src: ['#d9d9d9', '#1f2328'], vacances: ['#e2efda', '#1f2328'], repos: ['#e2efda', '#1f2328'], pp: ['#fde9e1', '#1f2328'], reunpp: ['#2e75b6', '#ffffff'],
       formation: ['#2e75b6', '#ffffff'], ac: ['#ffffff', '#c00000'], ar: ['#ffffff', '#c00000'], memorial: ['#ffffff', '#c00000'], autre: ['#f2f2f2', '#1f2328']};
     // Mémorial : dates annoncées (jw.org), corrigeables pour chaque année dans la fenêtre du calendrier
     const MEMORIAL = {2025: '2025-04-12', 2026: '2026-04-02', 2027: '2027-03-22', 2028: '2028-04-09', 2029: '2029-03-29'};
@@ -575,7 +579,7 @@ App.registerSkill({
         // école des pionniers : du lundi au samedi ; les autres semaines : du mardi au dimanche
         const [k0, k1] = isESP(r) ? [-1, 4] : [0, 5];
         for (let k = k0; k <= k1; k++) byDay[iso(add(w.s, k))] = {r, key: A.id + ':' + i}; });
-      const label = r => { const t = isV(r.type) && r.asm ? r.asm : String(r.libelle || '').split(/\s[*(]|\s-\s|\s\d+\s*min/)[0]; return t.trim(); };
+      const label = r => { if (r.type === 'reunpp') return 'Réunion PP/PS' + (r.accueil ? ' – ' + r.accueil : ''); const t = isV(r.type) && r.asm ? r.asm : String(r.libelle || '').split(/\s[*(]|\s-\s|\s\d+\s*min/)[0]; return t.trim(); };
       // Mémorial à sa date, même sans ligne dans l'itinéraire
       { const dm = memorialDe(Y); if (dm) { dayRed[dm] = true; if (!dayEv[dm] && !byDay[dm]) dayEv[dm] = {type: 'memorial', libelle: 'MÉMORIAL'}; } }
       // vacances scolaires (zones A, B, C) : site de l'Éducation nationale, sinon les périodes déjà gardées
