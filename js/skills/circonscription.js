@@ -415,7 +415,8 @@ App.circo = (() => {
     }
     const c = cycles.find(x => x.id === state.cycle) || cycles.at(-1); state.cycle = c.id;
     const prev = prevCycle(c), tot = totals(c), ptot = prev ? totals(prev) : null;
-    const inds = IND.filter(i => i.g === state.group);
+    // Effectifs : la colonne PP (groupe Activité) y est aussi affichée, juste après Procl.
+    const inds = IND.filter(i => i.g === state.group).flatMap(i => state.group === 'Effectifs' && i.k === 'procl' ? [i, IND.find(x => x.k === 'pp')] : [i]);
     // tableau : baptêmes repris de l'onglet Baptêmes quand le cycle n'en a pas (hors saisie)
     const cT = state.edit ? c : withBapt(c), pT = state.edit || !prev ? prev : withBapt(prev), totT = state.edit ? tot : totals(cT);
     const terr = state.group === 'Territoires', prOf = a => { const pc = proclCount(c, a); return pc.liste ? pc.n : n(c.valeurs[a]?.procl); };   // comme l'onglet Proclamateurs et Territoires S-13 : S-21 validées, sinon la liste, sinon le classeur
