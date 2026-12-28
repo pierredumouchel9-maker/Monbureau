@@ -846,7 +846,7 @@ App.circo = (() => {
       ['Pionniers permanents (PP)', rows.filter(r => r.e.statut === 'PP'), false],
       ['Pionniers spéciaux (PS)', rows.filter(r => r.e.statut === 'PS'), false]];
     const objectif = monthsElapsed(c) * HEURES_MOIS;
-    const heures = r => { const h = r.e.heures; if (h === null || h === undefined || h === '') return ''; return `${h} h (${Math.round(Number(h) / objectif * 100)} %)`; };
+    const heures = r => { const h = r.e.heures, t = totPP(r.e); if (t === null) return ''; return r.e.credit ? `${Number(h) || 0} h + ${r.e.credit} h crédit (${Math.round(t / objectif * 100)} %)` : `${h} h (${Math.round(Number(h) / objectif * 100)} %)`; };
     const activite = r => { const b = [];
       if (['PP', 'PS', 'PAP', 'IN', 'PNB'].includes(r.e.statut)) b.push(r.e.statut); else if (pa(r)) b.push(`PA ${pa(r)}×`);
       if (r.e.statut === 'PP' && heures(r)) b.push(heures(r));
@@ -1503,6 +1503,8 @@ App.circo = (() => {
     const m = (now.getFullYear() - sy) * 12 + now.getMonth() - 8;   // mois terminés depuis septembre
     return Math.max(1, Math.min(12, m));
   }
+  // PP : heures de prédication + crédit d'heures (accordé quand l'objectif n'est pas atteint) — total comparé à l'objectif
+  const totPP = e => (e.heures === null || e.heures === undefined || e.heures === '') && !e.credit ? null : (Number(e.heures) || 0) + (Number(e.credit) || 0);
   function entry(c, p) {
     const S = suivi(c);
     if (!S[p.id]) {
@@ -1537,13 +1539,13 @@ App.circo = (() => {
         if ((pe.statut || '') !== avant) break;
         if (v) pe.statut = v; else pe.statut = '';
         if (v === 'PP' || v === 'PAP' || v === 'PS') delete pe.pa;
-        if (v !== 'PP') delete pe.heures;
+        if (v !== 'PP') { delete pe.heures; delete pe.credit; }
         n++;
       }
       if (n) api.toast(`Statut repris aussi dans ${n} cycle${n > 1 ? 's' : ''} suivant${n > 1 ? 's' : ''}.`);
     }
     if (k === 'statut' && (v === 'PP' || v === 'PAP' || v === 'PS')) delete e.pa;
-    if (k === 'statut' && v !== 'PP') delete e.heures;
+    if (k === 'statut' && v !== 'PP') { delete e.heures; delete e.credit; }
     if (k === 'statut' && v === 'NP') { delete e.eb; delete e.pa; delete e.ir; }
     api.save();
   }
@@ -1678,7 +1680,7 @@ App.circo = (() => {
     const departs = rows.filter(r => DEPARTS.includes(r.e.evt)), live = rows.filter(r => !DEPARTS.includes(r.e.evt));
     const cnt = st => live.filter(r => r.e.statut === st).length;
     const sum = k => live.reduce((s, r) => s + (Number(r.e[k]) || 0), 0);
-    const ppLow = rows.filter(r => r.e.statut === 'PP' && r.e.heures !== null && r.e.heures !== undefined && r.e.heures < objectif).length;
+    const ppLow = rows.filter(r => r.e.statut === 'PP' && totPP(r.e) !== null && totPP(r.e) < objectif).length;
     const statItems = [];
     const stat = (lab, v, sub = '', red = false) => (statItems.push({lab, v, sub, red}), '') + `<div class="card" style="padding:10px 10px"><div class="muted small" style="min-height:2.6em;line-height:1.3;hyphens:auto;overflow-wrap:anywhere" lang="fr">${lab}</div><div class="stat" style="font-size:22px;text-align:center${red ? ';color:#c81a1a' : ''}">${v}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`;
     el.innerHTML = `${header('proclamateurs')}
@@ -1761,7 +1763,7 @@ App.circo = (() => {
       <div class="table-wrap sticky"><table class="list" id="pTab"><thead><tr><th class="s21" title="Fiche d’activité (S-21) vérifiée pour ce cycle">S-21</th><th>Proclamateur · fonction</th><th>Statut</th><th style="text-align:right">Âge</th><th style="text-align:right;white-space:nowrap" title="Nombre d’années depuis le baptême">Baptême</th><th>Évolution / à signaler</th><th style="width:1%;white-space:nowrap">Heures PP</th><th style="text-align:center">Études bibliques</th><th style="text-align:center">PA</th><th style="text-align:center">IR</th><th style="min-width:220px">Suivi</th></tr></thead><tbody>
       ${shown.map(({p, e}) => {
         const isP = ['PP', 'PAP', 'PS'].includes(e.statut);
-        const h = e.heures, ratio = h !== null && h !== undefined ? h / objectif : null;
+        const h = e.heures, tot = totPP(e), ratio = tot !== null ? tot / objectif : null;
         const ps = prevStatut(c, p), auto = e.evt === 'Aucune' ? '' : autoEvt(ps, e.statut), ev = evtDe(e, ps);
         const isP2 = e.statut === 'NP';
         const aSig = e.evt === 'Aucune' ? '' : autoSignal(ps, e.statut, ev), sigs = sigList(c, p, e, ps, ev), sig = sigs[0] || '', radie = radieDepuis(c, p);
@@ -1796,8 +1798,9 @@ App.circo = (() => {
               <optgroup label="Évolution">${EVTS.map(x => `<option ${!SIG_ONLY.includes(e.signal) && e.signal !== 'Aucun' && e.evt === x ? 'selected' : ''}>${x}</option>`).join('')}</optgroup>
               <optgroup label="À surligner">${SIG_ONLY.map(x => `<option value="${x}" ${e.signal === x ? 'selected' : ''}>${SIG_LABEL(x)}</option>`).join('')}<option value="Aucun" ${e.signal === 'Aucun' ? 'selected' : ''}>Ne pas surligner</option></optgroup></select>
             <div style="margin-top:3px">${ev ? `<span class="pill ${EVT_STYLE[ev]}" style="background:#fff">${ev}</span> ` : ''}${DEPARTS.includes(e.evt) ? '<div class="small" style="opacity:.8;margin-top:2px">sera retiré(e) au cycle suivant</div>' : ''}${sigs.filter(x => !(x === 'Baptême' && ev === 'Baptisé') && x !== ev).map(x => `<span class="pill" style="background:#ffe866;color:${x === 'AE' ? '#c00;font-weight:700' : '#1f2328'};border-color:#e0b800">${x === 'Sans raison' ? 'surligné' : x}</span>`).join(' ')}</div></td>
-          <td style="white-space:nowrap">${e.statut === 'PP' ? `<input type="number" min="0" data-f="heures" value="${h ?? ''}" style="width:58px;padding:4px 5px">
-            ${ratio !== null ? `<div class="small" style="margin-top:2px"><span class="pill ${ratio >= 1 ? 'ok' : 'warn'}" style="background:#fff;padding:0 6px" title="Moyenne : ${Math.round(h / mois)} h/mois sur ${mois} mois (objectif ${objectif} h)">${Math.round(ratio * 100)} %</span></div>` : ''}` : '<span class="muted small">—</span>'}</td>
+          <td style="white-space:nowrap">${e.statut === 'PP' ? `<input type="number" min="0" data-f="heures" value="${h ?? ''}" title="Heures de prédication" style="width:58px;padding:4px 5px">
+            ${(h !== null && h !== undefined && h < objectif) || e.credit ? `<div class="small row" style="gap:3px;margin-top:3px;align-items:center" title="Crédit d’heures accordé (s’ajoute aux heures pour l’objectif)">+ crédit <input type="number" min="0" data-f="credit" value="${e.credit ?? ''}" style="width:50px;padding:2px 4px;font-size:12px"></div>` : ''}
+            ${ratio !== null ? `<div class="small" style="margin-top:2px"><span class="pill ${ratio >= 1 ? 'ok' : 'warn'}" style="background:#fff;padding:0 6px" title="${e.credit ? `${h || 0} h + ${e.credit} h de crédit = ${tot} h · ` : ''}Moyenne : ${Math.round(tot / mois)} h/mois sur ${mois} mois (objectif ${objectif} h)">${Math.round(ratio * 100)} %${e.credit ? ' <span class="muted">dont crédit</span>' : ''}</span></div>` : ''}` : '<span class="muted small">—</span>'}</td>
           <td style="text-align:center">${isP2 ? '' : `<input type="number" min="0" data-f="eb" value="${e.eb ?? ''}" style="width:64px;padding:4px 6px">`}</td>
           <td style="text-align:center">${isP || isP2 ? '<span class="muted small">—</span>' : `<input type="number" min="0" data-f="pa" value="${e.pa ?? ''}" style="width:64px;padding:4px 6px">`}</td>
           <td style="text-align:center">${isP2 ? '' : `<input type="number" min="0" data-f="ir" value="${e.ir ?? ''}" style="width:64px;padding:4px 6px">`}</td>
@@ -1904,7 +1907,7 @@ App.circo = (() => {
         delete e2.stAv; api.save();
       }
       else setEntry(c, p, t.dataset.f, ['statut', 'evt', 'signal'].includes(t.dataset.f) ? t.value : t.dataset.f === 'suivi' ? t.value.trim() : (t.value === '' ? '' : Math.max(0, Number(t.value))));
-      if (['statut', 'heures', 'fonction', 'mix', 'suivi'].includes(t.dataset.f)) redraw();
+      if (['statut', 'heures', 'credit', 'fonction', 'mix', 'suivi'].includes(t.dataset.f)) redraw();
     });
     api.$('#pTrombi', el).addEventListener('click', async () => {
       try { await api.photos.load(); api.download(App.pdf.fileName(`Trombinoscope ${asm} ${c.code}`) + '.pdf', await trombiPdf(c, asm, rows.filter(r => !DEPARTS.includes(r.e.evt))), 'application/pdf'); }
