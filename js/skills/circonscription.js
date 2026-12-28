@@ -1045,20 +1045,24 @@ App.circo = (() => {
     const {PDFDocument, StandardFonts, rgb} = window.PDFLib, T = t => App.pdf.clean(String(t ?? ''));
     const blob = await docBlob(d.id);
     const R = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
-    const W = 841.89, H = 595.28, M = 26, ink = rgb(.12, .14, .16), mute = rgb(.42, .45, .5), blue = rgb(.12, .25, .4), grid = rgb(.78, .8, .84), head = rgb(.86, .93, .99);
-    const newPage = (n, tot) => { const pg = doc.addPage([W, H]);
+    // orientation choisie page par page : celle où le contenu est le plus grand (portrait pour un document en hauteur, paysage pour un tableau large)
+    const L = 841.89, P = 595.28, M = 26, dims = land => land ? {W: L, H: P} : {W: P, H: L},
+      zone = land => { const {W, H} = dims(land), top = H - M - 28; return {W, H, top, areaW: W - 2 * M, areaH: top - 26}; },
+      mieux = fit => fit(zone(true)) >= fit(zone(false)) * 1.04;   // à égalité : paysage, comme avant
+    const ink = rgb(.12, .14, .16), mute = rgb(.42, .45, .5), blue = rgb(.12, .25, .4), grid = rgb(.78, .8, .84), head = rgb(.86, .93, .99);
+    const newPage = (n, tot, land = true) => { const {W, H} = dims(land), pg = doc.addPage([W, H]);
       pg.drawText(T(`Groupes de prédication — ${asm}${tot > 1 ? ` (${n}/${tot})` : ''}`), {x: M, y: H - M - 12, size: 15, font: B, color: blue});
       pg.drawLine({start: {x: M, y: H - M - 19}, end: {x: W - M, y: H - M - 19}, thickness: .8, color: blue});
       pg.drawText(T(`Mon Bureau${App.circoPied()} · ${asm} · cycle ${c.code} · d’après « ${d.name} » (importé le ${api.dateCourte(d.date)})`), {x: M, y: 12, size: 7, font: R, color: mute});
       return pg; };
-    const top = H - M - 28, areaW = W - 2 * M, areaH = top - 26;
+    const {top} = zone(true);
     if (!blob) { const pg = newPage(1, 1); pg.drawText(T('Document pas encore reçu sur cet appareil : synchronisez puis générez de nouveau le bilan.'), {x: M, y: top - 20, size: 10, font: R, color: mute}); return; }
     const bytes = new Uint8Array(await blob.arrayBuffer());
     if (/pdf/.test(d.type) || /\.pdf$/i.test(d.name)) {
       let emb = null;
       try { const src = await PDFDocument.load(bytes, {ignoreEncryption: true}); emb = await doc.embedPdf(src, src.getPageIndices()); } catch { emb = null; }
-      if (emb) { emb.forEach((ep, i) => { const pg = newPage(i + 1, emb.length), k = Math.min(areaW / ep.width, areaH / ep.height, 1.6);
-        pg.drawPage(ep, {x: M + (areaW - ep.width * k) / 2, y: 26 + (areaH - ep.height * k) / 2, xScale: k, yScale: k}); }); return; }
+      if (emb) { emb.forEach((ep, i) => { const sc = z => Math.min(z.areaW / ep.width, z.areaH / ep.height, 1.6), land = mieux(sc), z = zone(land), k = sc(z), pg = newPage(i + 1, emb.length, land);
+        pg.drawPage(ep, {x: M + (z.areaW - ep.width * k) / 2, y: 26 + (z.areaH - ep.height * k) / 2, xScale: k, yScale: k}); }); return; }
       // PDF protégé : image de chaque page
       const base = document.baseURI, pdfjs = await import(new URL('lib/pdfjs/pdf.min.mjs', base).href);
       pdfjs.GlobalWorkerOptions.workerSrc = new URL('lib/pdfjs/pdf.worker.min.mjs', base).href;
@@ -1067,8 +1071,8 @@ App.circo = (() => {
         const page = await src.getPage(n), vp = page.getViewport({scale: 2}), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
         await page.render({canvasContext: cv.getContext('2d'), viewport: vp}).promise;
         const jpg = await doc.embedJpg(Uint8Array.from(atob(cv.toDataURL('image/jpeg', .9).split(',')[1]), ch => ch.charCodeAt(0)));
-        const pg = newPage(n, src.numPages), k = Math.min(areaW / jpg.width, areaH / jpg.height);
-        pg.drawImage(jpg, {x: M + (areaW - jpg.width * k) / 2, y: 26 + (areaH - jpg.height * k) / 2, width: jpg.width * k, height: jpg.height * k});
+        const sc = z => Math.min(z.areaW / jpg.width, z.areaH / jpg.height), land = mieux(sc), z = zone(land), k = sc(z), pg = newPage(n, src.numPages, land);
+        pg.drawImage(jpg, {x: M + (z.areaW - jpg.width * k) / 2, y: 26 + (z.areaH - jpg.height * k) / 2, width: jpg.width * k, height: jpg.height * k});
       }
       return;
     }
@@ -1080,10 +1084,13 @@ App.circo = (() => {
     const tab = ys.map(y => xs.map(x => (cells.find(cc => cc.y === y && cc.x === x) || {}).text || ''));
     const single = r => r.filter(Boolean).length <= 1;   // ligne de titre : déborde librement, n'élargit pas les colonnes
     const colW1 = xs.map((_, j) => Math.max(14, ...tab.filter(r => !single(r)).map(r => R.widthOfTextAtSize(T(r[j]), 1))));   // largeur à la taille 1
-    const pad = 6, rowsPer = Math.ceil(ys.length / Math.max(1, Math.ceil(ys.length * 1.35 * 5 / areaH)));   // au moins 5 pt
+    const pad = 6, sumW = colW1.reduce((a, b) => a + b, 0);
+    // tableau large : paysage (texte plus grand) ; si le portrait permet déjà la même taille, portrait (plus de lignes par page)
+    const larg = z => Math.min(10, (z.areaW - pad * xs.length) / sumW), land = larg(zone(true)) > larg(zone(false)) * 1.04, {areaW, areaH} = zone(land);
+    const rowsPer = Math.ceil(ys.length / Math.max(1, Math.ceil(ys.length * 1.35 * 5 / areaH)));   // au moins 5 pt
     const chunks = []; for (let i = 0; i < tab.length; i += rowsPer) chunks.push(tab.slice(i, i + rowsPer));
     chunks.forEach((rows, ci) => {
-      const pg = newPage(ci + 1, chunks.length);
+      const pg = newPage(ci + 1, chunks.length, land), top = zone(land).top;
       const f = Math.max(4.5, Math.min(10, (areaW - pad * xs.length) / colW1.reduce((a, b) => a + b, 0), areaH / (rows.length * 1.45)));
       let cw = colW1.map(w => w * f + pad); const tot = cw.reduce((a, b) => a + b, 0); if (tot > areaW) cw = cw.map(w => w * areaW / tot);
       const rh = f * 1.45; let y = top;
