@@ -1694,7 +1694,11 @@ App.circo = (() => {
           const actifs = live.filter(r => ACTIF(r.e.statut)).length;
           const paPers = live.filter(r => r.e.pa > 0 && !['PP', 'PAP', 'PS'].includes(r.e.statut)).length + cnt('PAP');
           const procl = live.filter(r => ACTIF(r.e.statut) || r.e.statut === 'PNB');
-          const ages = procl.filter(r => r.p.naissance).map(r => App.annuaire.yearsSince(r.p.naissance)).filter(a => a !== null && a !== undefined && !isNaN(a));
+          // âge moyen : S-21 pointées + inactifs de l'assemblée (tant qu'aucune S-21 n'est pointée : proclamateurs de la liste + inactifs)
+          const pointe = live.some(r => r.e.s21 && !DEPARTS.includes(r.e.evt));
+          const pourAge = live.filter(r => !DEPARTS.includes(r.e.evt) && (r.e.statut === 'IN' || (pointe ? !!r.e.s21 : ACTIF(r.e.statut) || r.e.statut === 'PNB')));
+          const nIN = pourAge.filter(r => r.e.statut === 'IN').length;
+          const ages = pourAge.filter(r => r.p.naissance).map(r => App.annuaire.yearsSince(r.p.naissance)).filter(a => a !== null && a !== undefined && !isNaN(a));
           const s21 = live.filter(r => r.e.s21 && (ACTIF(r.e.statut) || r.e.statut === 'PNB')).length, tot = actifs + cnt('PNB');
           // Chiffre mis en avant : les S-21 validées (seuls les proclamateurs réellement actifs ont une fiche validée) ;
           // le total de la liste reste indiqué dessous. Tant qu'aucune fiche n'est pointée, on affiche le total de la liste.
@@ -1702,7 +1706,7 @@ App.circo = (() => {
           return (s21
               ? stat('Proclamateurs (S-21 validées)', s21, [grey(`sur ${tot} proclamateurs dans la liste`), s21 === tot ? '<span style="color:var(--ok);font-weight:600">toutes les fiches ✓</span>' : '', nouv(evtCount('Baptisé'), 'nouveau(x) baptisé(s)')].filter(Boolean).join('<br>'), true)
               : stat('Proclamateurs', tot, [grey('S-21 pas encore pointées'), nouv(evtCount('Baptisé'), 'nouveau(x) baptisé(s)')].filter(Boolean).join('<br>'), true))
-            + stat('Âge moyen des proclamateurs', ages.length ? Math.round(ages.reduce((a, b) => a + b, 0) / ages.length) + ' ans' : '—', ages.length < procl.length ? `<span class="muted">sur ${ages.length} date(s) connue(s) / ${procl.length}</span>` : '', true)
+            + stat('Âge moyen des proclamateurs', ages.length ? Math.round(ages.reduce((a, b) => a + b, 0) / ages.length) + ' ans' : '—', `<span class="muted">${pointe ? 'S-21 pointées' : 'liste'}${nIN ? ' + ' + nIN + ' inactif' + (nIN > 1 ? 's' : '') : ''}${ages.length < pourAge.length ? ` · ${ages.length} date(s) connue(s) / ${pourAge.length}` : ''}</span>`, true)
             + stat('Anciens', live.filter(r => fNow(r) === 'Ancien').length, nouv(newF('Ancien'), 'nouveau(x)'))
             + stat('Assistants', live.filter(r => fNow(r) === 'Assistant').length, nouv(newF('Assistant'), 'nouveau(x)'))
             + stat('PP', cnt('PP'), [nouv(sigCount('Nouveau PP'), 'nouveau(x)'), ppLow ? `<span style="color:var(--warn)">${ppLow} sous l’objectif</span>` : ''].filter(Boolean).join('<br>'))
