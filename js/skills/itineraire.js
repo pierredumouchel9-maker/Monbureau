@@ -580,7 +580,7 @@ App.registerSkill({
         // école des pionniers : du lundi au samedi ; les autres semaines : du mardi au dimanche
         const [k0, k1] = isESP(r) ? [-1, 4] : [0, 5];
         for (let k = k0; k <= k1; k++) byDay[iso(add(w.s, k))] = {r, key: A.id + ':' + i}; });
-      const label = r => { if (r.type === 'reunpp') return ['Réunion annuelle PP/PS', r.accueil, String(r.lieu ?? (r.w ? reunPP(r.w)?.lieu : '') ?? '').replace(/salle du royaume( de)?/i, 'Sdr')].filter(Boolean).join(' – '); const t = isV(r.type) && r.asm ? r.asm : String(r.libelle || '').split(/\s[*(]|\s-\s|\s\d+\s*min/)[0]; return t.trim(); };
+      const label = r => { if (r.type === 'reunpp') { const li = String(r.lieu ?? (r.w ? reunPP(r.w)?.lieu : '') ?? '').trim().replace(/salle du royaume( de)?/i, 'Sdr'); return ['Réunion annuelle PP/PS', li || r.accueil].filter(Boolean).join(' – '); }   /* le lieu s'il est indiqué, sinon l'assemblée d'accueil */ const t = isV(r.type) && r.asm ? r.asm : String(r.libelle || '').split(/\s[*(]|\s-\s|\s\d+\s*min/)[0]; return t.trim(); };
       // Mémorial à sa date, même sans ligne dans l'itinéraire
       { const dm = memorialDe(Y); if (dm) { dayRed[dm] = true; if (!dayEv[dm] && !byDay[dm]) dayEv[dm] = {type: 'memorial', libelle: 'MÉMORIAL'}; } }
       // vacances scolaires (zones A, B, C) : site de l'Éducation nationale, sinon les périodes déjà gardées
