@@ -580,7 +580,7 @@ App.registerSkill({
         // école des pionniers : du lundi au samedi ; les autres semaines : du mardi au dimanche
         const [k0, k1] = isESP(r) ? [-1, 4] : [0, 5];
         for (let k = k0; k <= k1; k++) byDay[iso(add(w.s, k))] = {r, key: A.id + ':' + i}; });
-      const label = r => { if (r.type === 'reunpp') return ['Réunion annuelle avec les PP/PS', r.accueil, r.lieu ?? (r.w ? reunPP(r.w)?.lieu : '')].filter(Boolean).join(' – '); const t = isV(r.type) && r.asm ? r.asm : String(r.libelle || '').split(/\s[*(]|\s-\s|\s\d+\s*min/)[0]; return t.trim(); };
+      const label = r => { if (r.type === 'reunpp') return ['Réunion annuelle PP/PS', r.accueil, String(r.lieu ?? (r.w ? reunPP(r.w)?.lieu : '') ?? '').replace(/salle du royaume( de)?/i, 'Sdr')].filter(Boolean).join(' – '); const t = isV(r.type) && r.asm ? r.asm : String(r.libelle || '').split(/\s[*(]|\s-\s|\s\d+\s*min/)[0]; return t.trim(); };
       // Mémorial à sa date, même sans ligne dans l'itinéraire
       { const dm = memorialDe(Y); if (dm) { dayRed[dm] = true; if (!dayEv[dm] && !byDay[dm]) dayEv[dm] = {type: 'memorial', libelle: 'MÉMORIAL'}; } }
       // vacances scolaires (zones A, B, C) : site de l'Éducation nationale, sinon les périodes déjà gardées
@@ -592,9 +592,11 @@ App.registerSkill({
       if (App.circoNom()) { const t = T(`Itinéraire — ${App.circoNom()}`); page.drawText(t, {x: W - M - B.widthOfTextAtSize(t, 10), y: H - M - 16, size: 10, font: B, color: hex('#1f3f66')}); }
       const top = H - M - 34, headH = 16, colW = (W - 2 * M) / 12, dayW = colW * .46, evW = colW - dayW, rowH = (top - headH - M - 16) / 31;
       const fit = (t, f, z, w) => { t = T(t); while (t.length > 1 && f.widthOfTextAtSize(t, z) > w) t = t.slice(0, -1); return t; };
-      const wrap = (t, f, z, w) => { const out = []; let cur = ''; for (const word of T(t).split(/\s+/)) { const n = cur ? cur + ' ' + word : word; if (f.widthOfTextAtSize(n, z) <= w) cur = n; else { if (cur) out.push(cur); cur = f.widthOfTextAtSize(word, z) <= w ? word : fit(word, f, z, w); } } if (cur) out.push(cur); return out; };
+      const wrap = (t, f, z, w) => { const out = []; let cur = ''; for (const word of T(t).replace(/\s+([–-])\s+/g, ' $1 ').split(/\s+/).reduce((a, x) => /^[–-]$/.test(x) && a.length ? (a[a.length - 1] += ' ' + x, a) : (a.push(x), a), [])) { /* le tiret reste en fin de ligne */ const n = cur ? cur + ' ' + word : word; if (f.widthOfTextAtSize(n, z) <= w) cur = n; else { if (cur) out.push(cur); cur = f.widthOfTextAtSize(word, z) <= w ? word : fit(word, f, z, w); } } if (cur) out.push(cur); return out; };
       // texte écrit en entier, sur plusieurs lignes si besoin (taille réduite jusqu'à ce que tout tienne dans la hauteur)
       const bloc = (t, f, zMax, w, h) => { let z = zMax;
+        // texte court (« AR ROUEN 1 ») : sur une seule ligne s'il y reste lisible
+        let z1 = zMax; while (z1 > 4 && f.widthOfTextAtSize(T(t), z1) > w) z1 -= .2; if (f.widthOfTextAtSize(T(t), z1) <= w) return {z: z1, l: [T(t)]};
         while (z > 3 && T(t).split(/\s+/).some(w2 => f.widthOfTextAtSize(w2, z) > w)) z -= .2;
         let l = wrap(t, f, z, w); while (l.length * z * 1.12 > h - 1 && z > 3) { z -= .2; l = wrap(t, f, z, w); } return {z, l}; };
       for (let m = 0; m < 12; m++) {
@@ -614,7 +616,7 @@ App.registerSkill({
           const ecrire = (t, f, z0, wMax, color) => {
             // la case du jour, puis jusqu'à 2 jours suivants libres si le texte n'y tient pas lisiblement (le lundi, place pour le n° de semaine)
             let n = 0, w1 = wMax, fit1 = bloc(t, f, z0, w1, rowH);
-            while (n < 2 && fit1.z < 4.4 && libre(d + n + 1)) { n++; if (new Date(Y, m, d + n).getDay() === 1) w1 = Math.min(w1, evW - 11); fit1 = bloc(t, f, z0, w1, rowH * (n + 1)); }
+            while (n < 2 && fit1.z < 4 && libre(d + n + 1)) { n++; if (new Date(Y, m, d + n).getDay() === 1) w1 = Math.min(w1, evW - 11); fit1 = bloc(t, f, z0, w1, rowH * (n + 1)); }
             const {z, l} = fit1, lh = z * 1.12, y1 = y0 + rowH - (rowH - Math.min(rowH, l.length * lh)) / 2 - z * .85;
             tard.push(() => l.forEach((ln, i) => page.drawText(ln, {x: x0 + dayW + 2, y: y1 - i * lh, size: z, font: f, color}))); };   // écrit après les cases : peut déborder sur les jours libres suivants
           if (ev && !blk) { let t = label(ev); if (B.widthOfTextAtSize(T(t), 4.4) > evW - 3) t = t.replace(/assembl[ée]e\s+r[ée]gionale/i, 'AR').replace(/assembl[ée]e\s+de\s+circonscription/i, 'AC'); ecrire(t, B, 6, evW - 3, red); }
