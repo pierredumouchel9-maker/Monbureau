@@ -1896,6 +1896,13 @@ App.circo = (() => {
           if (st !== undefined) { const e2 = suivi(c)[p.id]; if (e2.stAv === undefined) e2.stAv = e2.statut || ''; setEntry(c, p, 'statut', st); }
         }
       }
+      else if (t.dataset.f === 'statut') {
+        setEntry(c, p, 'statut', t.value);
+        // statut changé à la main : rien n'est signalé automatiquement dans « Évolution / à signaler » (un choix fait dans ce menu est gardé)
+        const e2 = suivi(c)[p.id], ps = prevStatut(c, p);
+        if (!e2.evt || e2.evt === 'Aucune') { if (autoEvt(ps, e2.statut) || autoSignal(ps, e2.statut, '')) e2.evt = 'Aucune'; else delete e2.evt; }
+        delete e2.stAv; api.save();
+      }
       else setEntry(c, p, t.dataset.f, ['statut', 'evt', 'signal'].includes(t.dataset.f) ? t.value : t.dataset.f === 'suivi' ? t.value.trim() : (t.value === '' ? '' : Math.max(0, Number(t.value))));
       if (['statut', 'heures', 'fonction', 'mix', 'suivi'].includes(t.dataset.f)) redraw();
     });
