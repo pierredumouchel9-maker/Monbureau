@@ -1654,6 +1654,7 @@ App.circo = (() => {
   const PF = [
     {g: 'Statut', items: [['ACTIF', 'Actifs'], ['PNB', 'PNB'], ['IN', 'IN'], ['PP', 'PP'], ['PAP', 'PAP'], ['PS', 'PS'], ['NP', 'Non proclamateurs']]},
     {g: 'Fonction', items: [['Ancien', 'Anciens'], ['Assistant', 'Assistants']]},
+    {g: 'Tranche d’âge', items: [['AGE:0-19', 'Moins de 20 ans'], ['AGE:20-29', '20 à 29 ans'], ['AGE:30-39', '30 à 39 ans'], ['AGE:40-49', '40 à 49 ans'], ['AGE:50-59', '50 à 59 ans'], ['AGE:60-69', '60 à 69 ans'], ['AGE:70-79', '70 à 79 ans'], ['AGE:80-200', '80 ans et plus'], ['AGE:?', 'Âge inconnu']]},
     {g: 'Suivi', items: [['EVT', 'Avec une évolution'], ['SIG', 'Lignes surlignées'], ['S21', 'S-21 non pointées'], ['VP', 'Visite pastorale ce cycle'], ['VPP', 'Déjà visités (cycles précédents)'], ['VPN', 'Jamais visités']]}];
   const PF_GROUP = k => PF.find(x => x.items.some(i => i[0] === k))?.g || 'Statut';
   const PF_LIB = k => PF.flatMap(x => x.items).find(i => i[0] === k)?.[1] || k;
@@ -1680,11 +1681,15 @@ App.circo = (() => {
     // filtres cumulables : dans un même groupe = « ou », entre groupes = « et »
     if (state.filt && !state.filts) state.filts = [state.filt];
     const fset = new Set(state.filts || []);
-    const hit = ({p, e}, k) => k === 'Ancien' || k === 'Assistant' ? (fonctionAt(c, p) ?? p.fonction) === k : k === 'ACTIF' ? ACTIF(e.statut) : k === 'EVT' ? !!evtDe(e, prevStatut(c, p)) || !!(e.plus || []).length : k === 'SIG' ? !!sigOf({p, e}) : k === 'S21' ? !e.s21 && !DEPARTS.includes(e.evt) && (ACTIF(e.statut) || e.statut === 'PNB') : k === 'VP' ? !!e.vp : k === 'VPP' ? !e.vp && !!visitePrec(c, p) : k === 'VPN' ? !e.vp && !visitePrec(c, p) : e.statut === k;
+    const ageOf = p => { const a = p.naissance ? App.annuaire.yearsSince(p.naissance) : null; return a === null || a === undefined || isNaN(a) ? null : a; };
+    const trancheOk = (p, k) => { const a = ageOf(p); if (k === 'AGE:?') return a === null; const [lo, hi] = k.slice(4).split('-').map(Number); return a !== null && a >= lo && a <= hi; };
+    const hit = ({p, e}, k) => k.startsWith('AGE:') ? trancheOk(p, k) : k === 'Ancien' || k === 'Assistant' ? (fonctionAt(c, p) ?? p.fonction) === k : k === 'ACTIF' ? ACTIF(e.statut) : k === 'EVT' ? !!evtDe(e, prevStatut(c, p)) || !!(e.plus || []).length : k === 'SIG' ? !!sigOf({p, e}) : k === 'S21' ? !e.s21 && !DEPARTS.includes(e.evt) && (ACTIF(e.statut) || e.statut === 'PNB') : k === 'VP' ? !!e.vp : k === 'VPP' ? !e.vp && !!visitePrec(c, p) : k === 'VPN' ? !e.vp && !visitePrec(c, p) : e.statut === k;
     const fgroups = {}; for (const k of fset) (fgroups[PF_GROUP(k)] ??= []).push(k);
     const shown = rows.filter(r => Object.values(fgroups).every(ks => ks.some(k => hit(r, k))))
       .filter(({p, e}) => true
       && (!state.q || api.norm(p.nom + ' ' + p.prenom).includes(api.norm(state.q))));
+    // tri par âge (clic sur l'en-tête « Âge ») : âges inconnus en bas
+    if (state.ptri === 'age') shown.sort((a, b) => { const x = ageOf(a.p), y = ageOf(b.p); return (x === null) - (y === null) || state.pdir * ((x ?? 0) - (y ?? 0)); });
     // un radié reste proclamateur (compté selon son statut) ; un déménagement ou un décès n'est plus compté
     const departs = rows.filter(r => DEPARTS.includes(r.e.evt)), live = rows.filter(r => !DEPARTS.includes(r.e.evt));
     const cnt = st => live.filter(r => r.e.statut === st).length;
@@ -1764,12 +1769,12 @@ App.circo = (() => {
       <div class="row" style="margin-bottom:10px"><input type="search" id="pQ" placeholder="Rechercher un nom" value="${api.esc(state.q || '')}" style="max-width:260px">
         <details class="dd" id="pDd" style="position:relative" ${state.ddOpen ? 'open' : ''}><summary class="btn">Filtres ${fset.size ? `(${fset.size})` : ''} ▾</summary>
           <div class="card" style="position:absolute;z-index:30;min-width:280px;margin-top:4px;padding:10px">
-          ${PF.map(x => `<div class="small muted" style="margin:6px 0 2px;font-weight:600">${x.g}</div>${x.items.map(([k, l]) => `<label style="display:block;padding:2px 0"><input type="checkbox" data-pf="${k}" ${fset.has(k) ? 'checked' : ''}> ${l}</label>`).join('')}`).join('')}
+          ${PF.map(x => `<div class="small muted" style="margin:6px 0 2px;font-weight:600">${x.g}</div>${x.items.map(([k, l]) => `<label style="display:block;padding:2px 0"><input type="checkbox" data-pf="${k}" ${fset.has(k) ? 'checked' : ''}> ${l}${k.startsWith('AGE:') ? ` <span class="muted">(${live.filter(r => trancheOk(r.p, k)).length})</span>` : ''}</label>`).join('')}`).join('')}
           <p class="small muted" style="margin:8px 0 0">Plusieurs cases d’un même groupe : l’une <em>ou</em> l’autre. Cases de groupes différents : les deux à la fois (ex. PP + Anciens = anciens pionniers permanents).</p></div></details>
         ${fset.size ? `${[...fset].map(k => `<span class="pill" style="display:inline-flex;gap:6px;align-items:center">${PF_LIB(k)}<button class="btn ghost" data-unpf="${k}" style="padding:0 4px;min-height:0;line-height:1">✕</button></span>`).join('')}<button class="btn ghost" id="pRaz">✕ Effacer</button>` : ''}
         <span class="small muted">${shown.length} affiché(s) · <strong>S-21 validées : ${live.filter(r => r.e.s21 && (ACTIF(r.e.statut) || r.e.statut === 'PNB')).length} / ${live.filter(r => ACTIF(r.e.statut) || r.e.statut === 'PNB').length} proclamateurs</strong> · les saisies sont enregistrées automatiquement</span></div>
       <details class="small muted" style="margin-bottom:8px"><summary style="cursor:pointer">Aide sur les statuts, les surlignages et le suivi</summary><p style="margin:6px 0 0">Un proclamateur est nécessairement baptisé : « Non proclamateur » désigne une personne de l’annuaire qui n’est ni proclamateur ni PNB. Une ligne est surlignée en jaune pour un nouveau PNB, un baptême, un nouveau PP, un nouveau PAP ou une proposition comme ancien ou assistant : les quatre premiers cas sont repérés automatiquement (« auto »), les propositions se choisissent dans la colonne « Évolution / à signaler ». La colonne « Suivi » accepte vos notes libres pour le cycle. L’évolution est déduite du statut au cycle précédent (« auto ») ; vous pouvez aussi la choisir vous-même, par exemple « Emménagement » pour un nouveau proclamateur arrivé dans l’assemblée.<br>PNB : proclamateur non baptisé · IN : inactif · PP : pionnier permanent (objectif ${HEURES_MOIS} h/mois) · PAP : pionnier auxiliaire permanent · PS : pionnier spécial · PA : nombre de fois pionnier auxiliaire dans le cycle (sans objet pour les PP et PAP) ; le bilan compte les proclamateurs qui ont été PA, une seule fois chacun · IR : nombre de fois irrégulier.</p></details>
-      <div class="table-wrap sticky"><table class="list" id="pTab"><thead><tr><th class="s21" title="Fiche d’activité (S-21) vérifiée pour ce cycle">S-21</th><th>Proclamateur · fonction</th><th>Statut</th><th style="text-align:right">Âge</th><th style="text-align:right;white-space:nowrap" title="Nombre d’années depuis le baptême">Baptême</th><th>Évolution / à signaler</th><th style="width:1%;white-space:nowrap">Heures PP</th><th style="text-align:center">Études bibliques</th><th style="text-align:center">PA</th><th style="text-align:center">IR</th><th style="min-width:220px">Suivi</th></tr></thead><tbody>
+      <div class="table-wrap sticky"><table class="list" id="pTab"><thead><tr><th class="s21" title="Fiche d’activité (S-21) vérifiée pour ce cycle">S-21</th><th>Proclamateur · fonction</th><th>Statut</th><th style="text-align:right;cursor:pointer;white-space:nowrap;user-select:none" id="pTriAge" title="Trier par âge (cliquer encore pour inverser, une 3e fois pour revenir à l’ordre alphabétique)">Âge ${state.ptri === 'age' ? (state.pdir > 0 ? '▲' : '▼') : '<span class="muted">⇅</span>'}</th><th style="text-align:right;white-space:nowrap" title="Nombre d’années depuis le baptême">Baptême</th><th>Évolution / à signaler</th><th style="width:1%;white-space:nowrap">Heures PP</th><th style="text-align:center">Études bibliques</th><th style="text-align:center">PA</th><th style="text-align:center">IR</th><th style="min-width:220px">Suivi</th></tr></thead><tbody>
       ${shown.map(({p, e}) => {
         const isP = ['PP', 'PAP', 'PS'].includes(e.statut);
         const h = e.heures, tot = totPP(e), ratio = tot !== null ? tot / objectif : null;
@@ -1850,6 +1855,7 @@ App.circo = (() => {
     api.$('#pQ', el).addEventListener('input', e => { state.q = e.target.value; clearTimeout(state.t); state.t = setTimeout(() => { redraw(); const i = api.$('#pQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300); });
     // filtres cumulables (le menu reste ouvert pendant qu'on coche)
     const setF = (k, on) => { const f = new Set(state.filts || []); on ? f.add(k) : f.delete(k); state.filts = [...f]; state.filt = ''; redraw(); };
+    api.$('#pTriAge', el)?.addEventListener('click', () => { if (state.ptri !== 'age') { state.ptri = 'age'; state.pdir = 1; } else if (state.pdir > 0) state.pdir = -1; else state.ptri = ''; proclamateursView(el, state); });
     el.querySelectorAll('[data-pf]').forEach(x => x.addEventListener('change', () => { state.ddOpen = true; setF(x.dataset.pf, x.checked); }));
     el.querySelectorAll('[data-unpf]').forEach(x => x.addEventListener('click', () => setF(x.dataset.unpf, false)));
     api.$('#pRaz', el)?.addEventListener('click', () => { state.filts = []; state.filt = ''; redraw(); });
