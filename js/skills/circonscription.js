@@ -884,7 +884,7 @@ App.circo = (() => {
     const sigGroups = {};
     for (const r of allRows) {
       const ps = prevStatut(c, r.p), ev = evtDe(r.e, ps);
-      const motifs = [...sigList(c, r.p, r.e, ps, ev), ev].filter(Boolean).map(x => x === 'Sans raison' ? 'Surligné' : (SHORT[x] || x));
+      const motifs = [...sigList(c, r.p, r.e, ps, ev), ev, ...(r.e.plus || [])].filter(Boolean).map(x => x === 'Sans raison' ? 'Surligné' : (SHORT[x] || x));
       for (const m of new Set(motifs)) (sigGroups[m] ??= []).push(nm(r.p));
     }
     const sigOrder = Object.keys(sigGroups).sort((a, b) => ((ORDRE.indexOf(a) + 1) || 99) - ((ORDRE.indexOf(b) + 1) || 99));
@@ -1203,7 +1203,7 @@ App.circo = (() => {
   function nvproCount(c, asm) {
     const rows = membersAt(asm, c).map(p => ({p, e: entry(c, p)})).filter(r => !DEPARTS.includes(r.e.evt));
     if (!rows.some(r => !r.e.$new)) return null;   // liste des proclamateurs pas encore tenue pour ce cycle
-    return rows.filter(r => { const pv = prevStatut(c, r.p), ev = evtDe(r.e, pv); return ev === 'Nouveau PNB' || sigList(c, r.p, r.e, pv, ev).includes('Nouveau PNB'); }).length;
+    return rows.filter(r => { const pv = prevStatut(c, r.p), ev = evtDe(r.e, pv); return ev === 'Nouveau PNB' || (r.e.plus || []).includes('Nouveau PNB') || sigList(c, r.p, r.e, pv, ev).includes('Nouveau PNB'); }).length;
   }
   // Tableau de bord : Nv.pro rempli d'après la liste des proclamateurs (case vide, ou valeur déjà mise automatiquement ;
   // une valeur tapée à la main n'est jamais remplacée)
@@ -1401,6 +1401,7 @@ App.circo = (() => {
     if (e.signal === 'Aucun') return [];
     const out = [];
     if (e.signal) out.push(e.signal);
+    for (const x of e.plus || []) if (SIG_ONLY.includes(x) || SIGNALS.includes(x)) out.push(x);   // autres points ajoutés à la main
     const a = e.evt === 'Aucune' ? '' : autoSignal(ps, e.statut, ev); if (a) out.push(a);
     if (hasAE(suiviOf(c, p, e).txt)) out.push('AE');
     if (radieDepuis(c, p) === c.code) out.push('Radié');
@@ -1672,14 +1673,14 @@ App.circo = (() => {
     const people = membersAt(asm, c).sort((a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr') || (a.prenom || '').localeCompare(b.prenom || '', 'fr'));
     const rows = people.map(p => ({p, e: entry(c, p)}));
     const evtOf = r => evtDe(r.e, prevStatut(c, r.p));
-    const evtCount = ev => rows.filter(r => evtOf(r) === ev).length;
+    const evtCount = ev => rows.filter(r => evtOf(r) === ev || (r.e.plus || []).includes(ev)).length;
     const sigsOf = r => sigList(c, r.p, r.e, prevStatut(c, r.p), evtOf(r));
     const sigOf = r => sigsOf(r)[0] || '';
     const sigHas = (r, x) => sigsOf(r).includes(x);
     // filtres cumulables : dans un même groupe = « ou », entre groupes = « et »
     if (state.filt && !state.filts) state.filts = [state.filt];
     const fset = new Set(state.filts || []);
-    const hit = ({p, e}, k) => k === 'Ancien' || k === 'Assistant' ? (fonctionAt(c, p) ?? p.fonction) === k : k === 'ACTIF' ? ACTIF(e.statut) : k === 'EVT' ? !!evtDe(e, prevStatut(c, p)) : k === 'SIG' ? !!sigOf({p, e}) : k === 'S21' ? !e.s21 && !DEPARTS.includes(e.evt) && (ACTIF(e.statut) || e.statut === 'PNB') : k === 'VP' ? !!e.vp : k === 'VPP' ? !e.vp && !!visitePrec(c, p) : k === 'VPN' ? !e.vp && !visitePrec(c, p) : e.statut === k;
+    const hit = ({p, e}, k) => k === 'Ancien' || k === 'Assistant' ? (fonctionAt(c, p) ?? p.fonction) === k : k === 'ACTIF' ? ACTIF(e.statut) : k === 'EVT' ? !!evtDe(e, prevStatut(c, p)) || !!(e.plus || []).length : k === 'SIG' ? !!sigOf({p, e}) : k === 'S21' ? !e.s21 && !DEPARTS.includes(e.evt) && (ACTIF(e.statut) || e.statut === 'PNB') : k === 'VP' ? !!e.vp : k === 'VPP' ? !e.vp && !!visitePrec(c, p) : k === 'VPN' ? !e.vp && !visitePrec(c, p) : e.statut === k;
     const fgroups = {}; for (const k of fset) (fgroups[PF_GROUP(k)] ??= []).push(k);
     const shown = rows.filter(r => Object.values(fgroups).every(ks => ks.some(k => hit(r, k))))
       .filter(({p, e}) => true
@@ -1805,7 +1806,10 @@ App.circo = (() => {
               ${e.evt === 'Aucune' ? '<option value="Aucune" selected>Auto annulé — rien à signaler</option>' : ''}
               <optgroup label="Évolution">${EVTS.map(x => `<option ${!SIG_ONLY.includes(e.signal) && e.signal !== 'Aucun' && e.evt === x ? 'selected' : ''}>${x}</option>`).join('')}</optgroup>
               <optgroup label="À surligner">${SIG_ONLY.map(x => `<option value="${x}" ${e.signal === x ? 'selected' : ''}>${SIG_LABEL(x)}</option>`).join('')}<option value="Aucun" ${e.signal === 'Aucun' ? 'selected' : ''}>Ne pas surligner</option></optgroup></select>
-            <div style="margin-top:3px">${ev ? `<span class="pill ${EVT_STYLE[ev]}" style="background:#fff">${ev}</span> ` : ''}${DEPARTS.includes(e.evt) ? '<div class="small" style="opacity:.8;margin-top:2px">sera retiré(e) au cycle suivant</div>' : ''}${sigs.filter(x => !(x === 'Baptême' && ev === 'Baptisé') && x !== ev).map(x => `<span class="pill" style="background:#ffe866;color:${x === 'AE' ? '#c00;font-weight:700' : '#1f2328'};border-color:#e0b800">${x === 'Sans raison' ? 'surligné' : x}</span>`).join(' ')}</div></td>
+            ${(() => { const pl = e.plus || [], deja = [ev, e.signal, aSig, ...pl].filter(Boolean), dispo = l => l.filter(x => !deja.includes(x));
+              return `<div style="margin-top:3px;display:flex;flex-wrap:wrap;gap:3px;max-width:210px;align-items:center">${pl.map(x => `<span class="pill ${EVT_STYLE[x] || ''}" style="background:${SIG_JAUNE.includes(x) ? '#ffe866' : '#fff'};padding:0 6px">${api.esc(SIG_LABEL(x))} <a href="#" data-delplus="${api.esc(x)}" title="Retirer ce point" style="color:#c00;text-decoration:none">×</a></span>`).join('')}
+                ${ev || e.signal || aSig || pl.length ? `<select data-f="plus" title="Ajouter un autre point à signaler pour ce cycle" style="width:auto;padding:2px 4px;font-size:12px"><option value="">+ autre point</option><optgroup label="Évolution">${dispo(EVTS.filter(x => !DEPARTS.includes(x))).map(x => `<option>${x}</option>`).join('')}</optgroup><optgroup label="À surligner">${dispo(SIG_ONLY.filter(x => x !== 'Sans raison')).map(x => `<option>${x}</option>`).join('')}</optgroup></select>` : ''}</div>`; })()}
+            <div style="margin-top:3px">${ev ? `<span class="pill ${EVT_STYLE[ev]}" style="background:#fff">${ev}</span> ` : ''}${DEPARTS.includes(e.evt) ? '<div class="small" style="opacity:.8;margin-top:2px">sera retiré(e) au cycle suivant</div>' : ''}${sigs.filter(x => !(x === 'Baptême' && ev === 'Baptisé') && x !== ev && !(e.plus || []).includes(x)).map(x => `<span class="pill" style="background:#ffe866;color:${x === 'AE' ? '#c00;font-weight:700' : '#1f2328'};border-color:#e0b800">${x === 'Sans raison' ? 'surligné' : x}</span>`).join(' ')}</div></td>
           <td style="white-space:nowrap">${e.statut === 'PP' ? `<input type="number" min="0" data-f="heures" value="${h ?? ''}" title="Heures de prédication" style="width:58px;padding:4px 5px">
             ${(h !== null && h !== undefined && h < objectif) || e.credit ? `<div class="small row" style="gap:3px;margin-top:3px;align-items:center" title="Crédit d’heures accordé (s’ajoute aux heures pour l’objectif)">+ crédit <input type="number" min="0" data-f="credit" value="${e.credit ?? ''}" style="width:50px;padding:2px 4px;font-size:12px"></div>` : ''}
             ${ratio !== null ? `<div class="small" style="margin-top:2px"><span class="pill ${ratio >= 1 ? 'ok' : 'warn'}" style="background:#fff;padding:0 6px" title="${e.credit ? `${h || 0} h + ${e.credit} h de crédit = ${tot} h · ` : ''}Moyenne : ${Math.round(tot / mois)} h/mois sur ${mois} mois (objectif ${objectif} h)">${Math.round(ratio * 100)} %${e.credit ? ' <span class="muted">dont crédit</span>' : ''}</span></div>` : ''}` : '<span class="muted small">—</span>'}</td>
@@ -1871,6 +1875,8 @@ App.circo = (() => {
       redraw();
     });
     api.$('#pTab', el).addEventListener('click', e => {
+      const dp = e.target.closest('[data-delplus]');
+      if (dp) { e.preventDefault(); const p = api.data.persons.find(x => x.id === dp.closest('tr').dataset.id), e2 = suivi(c)[p.id]; if (e2) { e2.plus = (e2.plus || []).filter(x => x !== dp.dataset.delplus); if (!e2.plus.length) delete e2.plus; api.save(); } redraw(); return; }
       const d = e.target.closest('[data-delresp]');
       if (d) { e.preventDefault(); const p = api.data.persons.find(x => x.id === d.closest('tr').dataset.id); p.resp = (p.resp || []).filter(r => r !== d.dataset.delresp); api.save(); redraw(); return; }
       const v = e.target.closest('.suivi-view'); if (!v) return;
@@ -1890,6 +1896,7 @@ App.circo = (() => {
       else if (t.dataset.f === 'vpdate') { setEntry(c, p, 'vp', t.value || true); return; }
       else if (t.dataset.f === 'epouse') { if (t.value) p.epouse = t.value; else delete p.epouse; api.save(); redraw(); return; }
       else if (t.dataset.f === 'resp') { if (t.value) { p.resp = [...(p.resp || []), t.value]; api.save(); } redraw(); return; }
+      else if (t.dataset.f === 'plus') { if (t.value) { const S = suivi(c), e2 = S[p.id] ??= {...entry(c, p)}; delete e2.$new; e2.plus = [...new Set([...(e2.plus || []), t.value])]; api.save(); } redraw(); return; }
       else if (t.dataset.f === 'mix') {
         const v = t.value, cur = suivi(c)[p.id];
         // annuler : retour au repérage automatique, et au statut d'avant si un « Nouveau PP/PAP/PS » ou « Arrêt PP » l'avait changé
